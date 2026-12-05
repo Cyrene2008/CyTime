@@ -118,23 +118,22 @@ const quote = computed(() => typewriter.value ? typedQuote.value : quotesStore.c
   align-items: center;
   gap: 4px;
   inline-size: 100%;
-  /* 正文及出处共用固定空间，居中布局不跟随文字的擦除和换行。 */
-  block-size: calc(var(--quote-lines) * 1.6em + 1.3em + 4px);
+  /* 仅保留最小占位，保证打字机开始时有空间、不抖动；不限制最大高度，长句完整换行显示。 */
+  min-block-size: calc(var(--quote-lines) * 1.6em + 1.3em + 4px);
 }
 .quote-slot .quote-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--quote-lines);
-  overflow: hidden;
+  display: block;
+  flex: none;
   max-inline-size: 100%;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 .quote-slot small {
   display: block;
+  flex: none;
   max-inline-size: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 @media (max-width: 620px) {
   .quote-slot { --quote-lines: 3; }
