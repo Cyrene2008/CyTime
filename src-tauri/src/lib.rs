@@ -501,33 +501,69 @@ fn run_scheduled_task(arguments: &[&str], elevated: bool) -> Result<bool, String
     Ok(Command::new("schtasks").creation_flags(CREATE_NO_WINDOW).args(arguments).status().map_err(|error| error.to_string())?.success())
 }
 
+#[cfg(windows)]
+fn registry_startup_command(command: &str, enabled: bool) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let output = if enabled {
+        Command::new("reg").creation_flags(CREATE_NO_WINDOW).args([
+            "add",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "CyTime",
+            "/t",
+            "REG_SZ",
+            "/d",
+            command,
+            "/f",
+        ]).output()
+    } else {
+        Command::new("reg").creation_flags(CREATE_NO_WINDOW).args([
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "CyTime",
+            "/f",
+        ]).output()
+    };
+    let output = output.map_err(|error| error.to_string())?;
+    // 关闭时值可能本来就不存在，不能因此报错。
+    Ok(output.status.success() || !enabled)
+}
+
 #[tauri::command]
 fn desktop_set_autostart(enabled: bool, hidden: Option<bool>) -> Result<bool, String> {
     #[cfg(windows)]
     {
         let task_name = "CyTime 昔时时钟";
         let silent = hidden.unwrap_or(true);
-        let result = if enabled {
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-            let command = scheduled_task_command(&executable, silent);
-            let arguments = ["/Create", "/TN", task_name, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F", "/TR", command.as_str()];
-            // Ask for elevation first, then fall back to a normal user task if UAC is declined.
-            if run_scheduled_task(&arguments, true).unwrap_or(false) {
-                Some(true)
-            } else {
-                let fallback = ["/Create", "/TN", task_name, "/SC", "ONLOGON", "/RL", "LIMITED", "/F", "/TR", command.as_str()];
-                run_scheduled_task(&fallback, false).ok().filter(|success| *success).map(|_| true)
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let command = scheduled_task_command(&executable, silent);
+        if enabled {
+            // 1) 先创建普通任务，绝大多数情况不需要 UAC；
+            // 2) 失败（如残留的 HIGHEST 任务）再请求管理员；
+            // 3) 仍然失败就回退到 HKCU\Run，保证没有管理员权限也能开机启动。
+            let _ = registry_startup_command(&command, false);
+            let limited = ["/Create", "/TN", task_name, "/SC", "ONLOGON", "/RL", "LIMITED", "/F", "/TR", command.as_str()];
+            if run_scheduled_task(&limited, false).unwrap_or(false) {
+                return Ok(true);
             }
+            let highest = ["/Create", "/TN", task_name, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F", "/TR", command.as_str()];
+            if run_scheduled_task(&highest, true).unwrap_or(false) {
+                return Ok(true);
+            }
+            if registry_startup_command(&command, true).unwrap_or(false) {
+                return Ok(true);
+            }
+            return Err("创建普通任务、请求管理员权限和写入启动项都失败".to_string());
+        }
+        if run_scheduled_task(&["/Delete", "/TN", task_name, "/F"], false).unwrap_or(false) {
+            // 常规删除成功
         } else {
-            if run_scheduled_task(&["/Delete", "/TN", task_name, "/F"], false).unwrap_or(false) {
-                Some(false)
-            } else if run_scheduled_task(&["/Delete", "/TN", task_name, "/F"], true).unwrap_or(false) {
-                Some(false)
-            } else {
-                None
-            }
-        };
-        result.ok_or_else(|| "无法更新开机自启动设置".to_string())
+            let _ = run_scheduled_task(&["/Delete", "/TN", task_name, "/F"], true);
+        }
+        let _ = registry_startup_command(&command, false);
+        Ok(false)
     }
     #[cfg(not(windows))]
     {
