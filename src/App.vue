@@ -689,6 +689,11 @@ onMounted(async () => {
   }, 15000)
   weatherTimer = window.setInterval(() => { if (settingsStore.settings.showWeather) weatherStore.refresh(settingsStore.settings.weatherCityNum, true) }, 30 * 60 * 1000)
   showControlsHandler = event => {
+    if (event?.key === 'Escape' && fullscreenActive.value && !overlayOpen.value) {
+      event.preventDefault()
+      void toggleFullscreen()
+      return
+    }
     const at = performance.now()
     if (event?.type === 'pointermove' && at - lastControlsActivity < 200) return
     lastControlsActivity = at

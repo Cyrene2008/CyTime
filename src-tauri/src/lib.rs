@@ -17,6 +17,75 @@ use tauri_plugin_deep_link::DeepLinkExt;
 mod storage;
 mod uri_launch;
 
+#[cfg(target_os = "windows")]
+mod win_priority {
+    use std::collections::{HashMap, HashSet};
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentProcessId, OpenProcess, SetPriorityClass, HIGH_PRIORITY_CLASS,
+        PROCESS_SET_INFORMATION,
+    };
+
+    /// 老机器冷启动时把主进程与 WebView2 子孙进程一起提到 HIGH。
+    pub fn boost_tree() {
+        unsafe {
+            SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut parents: HashMap<u32, u32> = HashMap::new();
+            let mut names: HashMap<u32, String> = HashMap::new();
+            if Process32FirstW(snapshot, &mut entry) != 0 {
+                loop {
+                    parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+                    names.insert(
+                        entry.th32ProcessID,
+                        String::from_utf16_lossy(&entry.szExeFile)
+                            .trim_end_matches('\0')
+                            .to_ascii_lowercase(),
+                    );
+                    if Process32NextW(snapshot, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snapshot);
+            let root = GetCurrentProcessId();
+            let mut queue = vec![root];
+            let mut seen: HashSet<u32> = HashSet::from([root]);
+            let mut index = 0;
+            while index < queue.len() {
+                let parent = queue[index];
+                index += 1;
+                for (&pid, &ppid) in parents.iter() {
+                    if ppid == parent && seen.insert(pid) {
+                        queue.push(pid);
+                    }
+                }
+            }
+            for pid in queue.into_iter().skip(1) {
+                let Some(name) = names.get(&pid) else { continue };
+                if !name.starts_with("msedgewebview2") {
+                    continue;
+                }
+                let handle = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+                if !handle.is_null() {
+                    SetPriorityClass(handle, HIGH_PRIORITY_CLASS);
+                    CloseHandle(handle);
+                }
+            }
+        }
+    }
+}
+
+
 use uri_launch::{UriLaunch, WindowMode};
 
 fn http_client() -> Result<&'static reqwest::Client, String> {
@@ -264,6 +333,7 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
     match mode {
         WindowMode::Mini => {
             let _ = window.set_focusable(false);
+            let _ = window.set_decorations(true);
             window.set_resizable(false).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(960.0, 720.0)))).map_err(|error| error.to_string())?;
             window.set_max_size(Some(Size::Logical(LogicalSize::new(960.0, 720.0)))).map_err(|error| error.to_string())?;
@@ -276,6 +346,7 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
         }
         WindowMode::Normal => {
             let _ = window.set_always_on_top(false);
+            let _ = window.set_decorations(true);
             let _ = window.set_focusable(true);
             window.set_resizable(true).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(1280.0, 720.0)))).map_err(|error| error.to_string())?;
@@ -287,6 +358,7 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
         }
         WindowMode::Max => {
             let _ = window.set_always_on_top(false);
+            let _ = window.set_decorations(true);
             let _ = window.set_focusable(true);
             window.set_resizable(true).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(1280.0, 720.0)))).map_err(|error| error.to_string())?;
@@ -308,12 +380,23 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
         WindowMode::Full => {
             let _ = window.set_always_on_top(false);
             let _ = window.set_focusable(true);
+            // 已经在全屏时重复请求必须完全幂等：unmaximize + set_fullscreen
+            // 会把窗口拉出全屏再塞回去，导致错位和标题栏状态错乱。
+            if window.is_fullscreen().unwrap_or(false) {
+                let _ = window.set_decorations(false);
+                *state.0.lock().map_err(|error| error.to_string())? =
+                    WindowPresentation { mode: Some(mode), restore_bounds: None };
+                return Ok(());
+            }
             window.set_resizable(true).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(1280.0, 720.0)))).map_err(|error| error.to_string())?;
             window.set_max_size(None::<Size>).map_err(|error| error.to_string())?;
             let _ = window.set_decorations(false);
             window.unmaximize().map_err(|error| error.to_string())?;
-            window.set_fullscreen(true).map_err(|error| error.to_string())?;
+            if let Err(error) = window.set_fullscreen(true) {
+                let _ = window.set_decorations(true);
+                return Err(error.to_string());
+            }
         }
     }
     *state.0.lock().map_err(|error| error.to_string())? = WindowPresentation { mode: Some(mode), restore_bounds };
@@ -576,10 +659,10 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             {
-                use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetPriorityClass, SetThreadPriority, SetProcessInformation, ProcessPowerThrottling, PROCESS_POWER_THROTTLING_STATE, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, ABOVE_NORMAL_PRIORITY_CLASS, THREAD_PRIORITY_ABOVE_NORMAL};
+                use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetPriorityClass, SetThreadPriority, SetProcessInformation, ProcessPowerThrottling, PROCESS_POWER_THROTTLING_STATE, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, HIGH_PRIORITY_CLASS, THREAD_PRIORITY_HIGHEST};
                 unsafe {
-                    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
-                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+                    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
                     let throttling = PROCESS_POWER_THROTTLING_STATE {
                         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
                         ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
@@ -587,6 +670,13 @@ pub fn run() {
                     };
                     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling as *const _ as *const std::ffi::c_void, std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32);
                 }
+                win_priority::boost_tree();
+                std::thread::spawn(|| {
+                    for _ in 0..20 {
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                        win_priority::boost_tree();
+                    }
+                });
             }
 
             if let Some(listener) = activation_listener {
