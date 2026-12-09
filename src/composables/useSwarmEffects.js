@@ -1,6 +1,9 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 export const swarmMotionQuery = '(pointer: fine) and (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none)'
+// 重建动画按自己的节奏播完再淡出，不再固定 5.5 秒硬切；
+// 这个时长只当看门狗，防止引擎卡住把页面永久盖住。
+const SWARM_WATCHDOG_MS = 30000
 const accent = 'var(--cytime-swarm-accent)'
 const background = 'var(--bg-base)'
 
@@ -27,6 +30,12 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
     clearRun()
     // Clear engine keyboard listeners immediately and leave the browser event alone.
     core?.stop(false)
+  }
+
+  // watchdog 兜底也走淡出，而不是把画面硬切回页面。
+  function forceReveal() {
+    clearRun()
+    core?.stop(true)
   }
 
   function onPointerDown(event) {
@@ -79,7 +88,7 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
     // Startup and explicit URI replay rebuild the full scene.
     setChromePersistent(false)
     active.value = true
-    limitTimer = window.setTimeout(interrupt, 5500)
+    limitTimer = window.setTimeout(forceReveal, SWARM_WATCHDOG_MS)
     instance.replay({ sound: sounds ?? sound(), volume }).catch(() => {
       if (instance === core) interrupt()
     })
@@ -102,7 +111,7 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
       // The cover opens before lazy routes finish resolving.
       if (active.value) {
         setChromePersistent(true)
-        limitTimer = window.setTimeout(interrupt, 5500)
+        limitTimer = window.setTimeout(forceReveal, SWARM_WATCHDOG_MS)
       }
     })
     const after = router.afterEach((to, _from, failure) => {

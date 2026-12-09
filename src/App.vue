@@ -345,6 +345,31 @@ function maximizeWindow() {
   } else { desktopWindowAction('maximize'); desktopWindowMode.value = 'max' }
 }
 
+// 自绘标题栏的拖动：pointerdown 同时覆盖鼠标、触屏和手写笔。
+// Tauri 自带的 data-tauri-drag-region 只监听 mousedown，触摸屏上一体机上按着拖不动。
+let lastTitlebarPress = 0
+function titlebarPointerDown(event) {
+  if (!isDesktop() || event.button !== 0) return
+  if (event.target instanceof Element && event.target.closest('.app-titlebar-controls')) return
+  event.preventDefault()
+  if (event.pointerType === 'mouse') {
+    const now = Date.now()
+    if (now - lastTitlebarPress < 380) {
+      lastTitlebarPress = 0
+      // 双击标题栏：最大化 / 还原（第一次按下已经进过拖动循环，没位移就结束了）
+      const next = desktopWindowMode.value === 'max' || desktopMini.value ? 'normal' : 'max'
+      desktopMini.value = false
+      window.__cytimeMiniMode = false
+      fullscreenActive.value = false
+      desktopWindowMode.value = next
+      setDesktopWindowMode(next)
+      return
+    }
+    lastTitlebarPress = now
+  }
+  desktopWindowAction('drag')
+}
+
 function openSettings(pane = '') {
   settingsPane.value = typeof pane === 'string' ? pane : ''
   settingsOpen.value = true
@@ -821,7 +846,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-root" :class="{ 'swarm-layout': swarmLayout, 'is-desktop': desktopAvailable, 'titlebar-hidden': desktopAvailable && fullscreenActive }">
-    <div v-if="desktopAvailable" class="app-titlebar" role="banner"><div class="app-titlebar-drag" data-tauri-drag-region><span data-tauri-drag-region>CyTime 昔时时钟</span></div><div class="app-titlebar-controls"><button v-if="!desktopMini" type="button" aria-label="最小化" @click="minimizeWindow"><FluentIcon icon="subtract-16-regular" :width="16" /></button><button type="button" aria-label="最大化或解锁 Mini 模式" @click="maximizeWindow"><FluentIcon icon="maximize-16-regular" :width="16" /></button><button type="button" aria-label="关闭窗口" @click="closeWindow"><FluentIcon icon="dismiss-16-regular" :width="16" /></button></div></div>
+    <div v-if="desktopAvailable" class="app-titlebar" role="banner" @pointerdown="titlebarPointerDown"><div class="app-titlebar-drag"><span>CyTime 昔时时钟</span></div><div class="app-titlebar-controls"><button v-if="!desktopMini" type="button" aria-label="最小化" @pointerdown.stop @click="minimizeWindow"><FluentIcon icon="subtract-16-regular" :width="16" /></button><button type="button" aria-label="最大化或解锁 Mini 模式" @pointerdown.stop @click="maximizeWindow"><FluentIcon icon="maximize-16-regular" :width="16" /></button><button type="button" aria-label="关闭窗口" @pointerdown.stop @click="closeWindow"><FluentIcon icon="dismiss-16-regular" :width="16" /></button></div></div>
     <div class="app-shell" ref="shellRef" :inert="launchSettling" :class="{ 'settings-shell': isSettings, 'controls-hidden': controlsHidden, 'exam-mode': settingsStore.examModeActive, 'mini-mode': desktopMini, 'classroom-route': isClassroom, 'with-compact-boards': compactClock, 'short-stage': stageHeight < 700, 'compact-footer': stageWidth <= 620, [`window-mode-${desktopWindowMode}`]: desktopAvailable }" :data-display-layout="displayLayout" :data-effective-layout="classroomLayout ? 'classroom' : 'desktop'" :style="{ '--stage-read-scale': stageReadScale }">
     <header v-if="!isSettings && !settingsStore.examModeActive" ref="statusDockRef" class="status-dock" aria-label="状态信息" :data-swarm-persist="preserveSwarmChrome ? '' : null">
       <div v-if="settingsStore.settings.showWeather" class="status-weather"><strong>{{ weatherTemperature }}°</strong><FluentIcon icon="weather-partly-cloudy-day-20-regular" :width="18" /><span>{{ weatherStatus }}</span></div>

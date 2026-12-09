@@ -333,7 +333,8 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
     match mode {
         WindowMode::Mini => {
             let _ = window.set_focusable(false);
-            let _ = window.set_decorations(true);
+            // 始终保留自己的标题栏：系统标题栏会和多出来的自定义标题栏叠成两条。
+            let _ = window.set_decorations(false);
             window.set_resizable(false).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(960.0, 720.0)))).map_err(|error| error.to_string())?;
             window.set_max_size(Some(Size::Logical(LogicalSize::new(960.0, 720.0)))).map_err(|error| error.to_string())?;
@@ -346,7 +347,7 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
         }
         WindowMode::Normal => {
             let _ = window.set_always_on_top(false);
-            let _ = window.set_decorations(true);
+            let _ = window.set_decorations(false);
             let _ = window.set_focusable(true);
             window.set_resizable(true).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(1280.0, 720.0)))).map_err(|error| error.to_string())?;
@@ -358,7 +359,7 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
         }
         WindowMode::Max => {
             let _ = window.set_always_on_top(false);
-            let _ = window.set_decorations(true);
+            let _ = window.set_decorations(false);
             let _ = window.set_focusable(true);
             window.set_resizable(true).map_err(|error| error.to_string())?;
             window.set_min_size(Some(Size::Logical(LogicalSize::new(1280.0, 720.0)))).map_err(|error| error.to_string())?;
@@ -394,7 +395,7 @@ fn apply_window_mode(app: &AppHandle, window: &WebviewWindow, mode: WindowMode) 
             let _ = window.set_decorations(false);
             window.unmaximize().map_err(|error| error.to_string())?;
             if let Err(error) = window.set_fullscreen(true) {
-                let _ = window.set_decorations(true);
+                let _ = window.set_decorations(false);
                 return Err(error.to_string());
             }
         }
@@ -618,6 +619,9 @@ fn desktop_window_action(app: AppHandle, action: String) -> Result<(), String> {
     let window = main_window(&app)?;
     match action.as_str() {
         "minimize" => window.minimize(),
+        // 自绘标题栏的拖动交给原生窗口：Tauri 的 data-tauri-drag-region 只认鼠标事件，
+        // 触屏一体机上按在标题栏上拖不动，这里由前端 pointerdown 统一驱动。
+        "drag" => window.start_dragging(),
         "maximize" => {
             let mode = if window.is_maximized().map_err(|error| error.to_string())? {
                 window.unmaximize().map_err(|error| error.to_string())?;
