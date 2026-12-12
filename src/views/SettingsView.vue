@@ -6,6 +6,8 @@ import { getPlatform } from '../services/platform'
 import { checkDesktopUpdate, downloadDesktopUpdate, isDesktop as detectDesktop, setDesktopAutostart, setDesktopUriRegistration } from '../services/desktop'
 import { fetchNetworkTime, timeSourceOptions } from '../services/timeSync'
 import { useSettingsStore } from '../stores/settings'
+import { ccicClient } from '../services/ccic'
+import { downloadPlugin, savePluginFile } from '../utils/ccicPlugin'
 import { useContentStore } from '../stores/content'
 import { useWeatherStore } from '../stores/weather'
 import { useTimeStore } from '../stores/time'
@@ -40,6 +42,30 @@ const draft = reactive({
   quoteLocalSources: JSON.parse(JSON.stringify(settingsStore.settings.quoteLocalSources || {})),
   quoteApiCategoryWeights: JSON.parse(JSON.stringify(settingsStore.settings.quoteApiCategoryWeights || {}))
 })
+
+const ccicConnected = ref(false)
+const ccicPluginBusy = ref(false)
+const ccicPluginOpen = ref(false)
+const ccicPluginName = ref('CyreneClassIslandConnector.cipx')
+
+function syncCcicConnected() {
+  ccicConnected.value = ccicClient.connected
+}
+
+async function onDownloadCcicPlugin() {
+  if (ccicPluginBusy.value) return
+  ccicPluginBusy.value = true
+  try {
+    const blob = await downloadPlugin()
+    const result = await savePluginFile(blob)
+    ccicPluginName.value = result.name || 'CyreneClassIslandConnector.cipx'
+    ccicPluginOpen.value = true
+  } catch (error) {
+    alert(`插件下载失败：${error?.message || error}`)
+  } finally {
+    ccicPluginBusy.value = false
+  }
+}
 const activePane = ref('startup')
 const activeGroup = ref(null)
 const groups = [
@@ -500,6 +526,9 @@ watch(activePane, pane => {
   else { citySearchGeneration++; window.clearTimeout(citySearchTimer); citySearchController?.abort(); citySearchOpen.value = false }
 }, { immediate: true })
 onMounted(() => {
+  syncCcicConnected()
+  const ccicTimer = setInterval(syncCcicConnected, 2000)
+  onBeforeUnmount(() => clearInterval(ccicTimer))
   queueNavSync(false)
   getPlatform().then(platform => { platformLabel.value = String(platform).toUpperCase() }).catch(() => {})
 })
@@ -620,6 +649,7 @@ onBeforeUnmount(() => {
         <template v-else-if="activePane === 'ccic'">
           <span class="settings-kicker">跨程序联动</span><h2>昔连 · 连接 ClassIsland</h2><p class="settings-lead">借助昔连插件，把作业开始与结束的提醒交给 ClassIsland 播放。需要 ClassIsland 正在运行，并启用「昔连」插件。</p>
           <section class="setting-card setting-row"><div><h3>启用昔连联动</h3><p>自动探测本机 13093 端口上的昔连服务，端口被占用时会继续向后寻找。</p></div><button type="button" class="switch" :class="{ on: draft.ccicEnabled }" :aria-pressed="draft.ccicEnabled" @click="draft.ccicEnabled = !draft.ccicEnabled"><i></i></button></section>
+          <section v-if="draft.ccicEnabled && !ccicConnected" class="setting-card setting-row"><div><h3>安装昔连插件</h3><p>还连不上？先把插件装进 ClassIsland 吧。装好之后这一行会自己消失。</p></div><button type="button" class="subtle-button" :disabled="ccicPluginBusy" @click="onDownloadCcicPlugin">{{ ccicPluginBusy ? '下载中…' : '下载插件' }}</button></section>
           <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>作业开始 / 结束提醒</h3><p>标题「任务开始」「任务结束」各显示 5 秒，正文 20 秒，强调并置顶。同一时刻多个作业并列播报，只报科目与时间区间；与其它提醒冲突时自动排队避让。</p></div><button type="button" class="switch" :class="{ on: draft.ccicHomeworkNotify }" :aria-pressed="draft.ccicHomeworkNotify" @click="draft.ccicHomeworkNotify = !draft.ccicHomeworkNotify"><i></i></button></section>
           <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>连接方式</h3><p>URI 是单向通道，只能投递通知、无法查询课表；gRPC 目前留给原生客户端，尚未内置。</p></div><select class="setting-input ccic-port-input" :value="draft.ccicTransport" @change="onCcicTransportInput"><option value="auto">自动 · 优先 WebSocket</option><option value="ws">WebSocket</option><option value="uri">URI · 单向</option></select></section>
           <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>连接端口</h3><p>留空或填 0 自动探测（从 13093 起向后找）；如果你在 ClassIsland 里改过端口，就填这里。</p></div><input class="setting-input ccic-port-input" :value="draft.ccicPort || ''" placeholder="自动" inputmode="numeric" @input="onCcicPortInput" /></section>
@@ -716,6 +746,17 @@ onBeforeUnmount(() => {
         </template>
         <section v-if="activePane === 'startup' && isDesktop()" class="setting-card setting-row uri-setting"><div><h3>链接调用</h3><p>允许其它应用通过链接打开昔时。</p><small v-if="uriMessage" class="inline-status">{{ uriMessage }}</small></div><div class="uri-setting-actions"><button type="button" class="subtle-button" @click="uriHelpOpen = true"><FluentIcon icon="info-20-regular" :width="16" />使用说明</button><button type="button" class="switch" :class="{ on: draft.uriRegistration }" :aria-pressed="draft.uriRegistration" @click="toggleUriRegistration"><i></i></button></div></section>
                </div></Transition></div><footer class="settings-actions"><span v-if="feedbackMessage" class="save-message">{{ feedbackMessage }}</span><button type="button" class="subtle-button action-button" @click="cancel"><FluentIcon icon="dismiss-20-regular" :width="15" /> 取消</button><button type="button" class="save-button action-button" @click="save"><FluentIcon icon="checkmark-20-regular" :width="15" /> 保存</button></footer><FluentToast ref="toastRef" /></div>
+    </div>
+    <div v-if="ccicPluginOpen" class="uri-help-layer" role="dialog" aria-modal="true" aria-label="安装昔连插件" @click.self="ccicPluginOpen = false">
+      <section class="uri-help-modal">
+        <header><div><span class="settings-kicker">昔连插件</span><h2>插件已经下载好啦</h2></div><button type="button" class="dialog-close" aria-label="关闭" @click="ccicPluginOpen = false"><FluentIcon icon="dismiss-20-regular" :width="18" /></button></header>
+        <div class="uri-help-content">
+          <p>接下来三步就好：</p>
+          <ol><li>打开 ClassIsland</li><li>进入「应用设置 → 插件」</li><li>选择「从本地安装」，选中 <code>{{ ccicPluginName }}</code></li></ol>
+          <p>装好后回到这里，连接状态会自己变成已连接呢。</p>
+        </div>
+        <footer><button type="button" class="save-button" @click="ccicPluginOpen = false">知道啦</button></footer>
+      </section>
     </div>
     <div v-if="uriHelpOpen" class="uri-help-layer" role="dialog" aria-modal="true" aria-label="链接调用说明" @click.self="uriHelpOpen = false"><section class="uri-help-modal"><header><div><span class="settings-kicker">桌面端</span><h2>链接调用说明</h2></div><button type="button" class="dialog-close" aria-label="关闭说明" @click="uriHelpOpen = false"><FluentIcon icon="dismiss-20-regular" :width="18" /></button></header><div class="uri-help-content"><p>用链接打开昔时，或控制计时任务。</p><dl><dt>打开应用</dt><dd><code>cytime://</code></dd><dt>窗口模式</dt><dd><code>cytime://?mode=mini</code>、<code>normal</code>、<code>max</code> 或 <code>full</code></dd><dt>重新绘制</dt><dd><code>cytime://?mode=full&amp;replay&amp;sounds=1&amp;volume=0.1</code><br />窗口模式切换后等待 5 秒；<code>replay</code> 从头绘制当前页，<code>sounds</code> 和 <code>volume</code> 只对本次有效。音量范围 0–1，默认 0.1。</dd><dt>切换页面</dt><dd><code>cytime://page/time</code><br /><code>cytime://page/countdown</code><br /><code>cytime://page/timer</code></dd><dt>创建倒计时</dt><dd><code>cytime://countdown?target=20261101121500</code><br /><code>cytime://countdown?length=1800</code></dd><dt>控制倒计时</dt><dd><code>cytime://task/countdown/pause</code><br /><code>cytime://task/countdown/continue</code><br /><code>cytime://task/countdown/stop</code></dd></dl></div><footer><button type="button" class="save-button" @click="uriHelpOpen = false">知道了</button></footer></section></div>
     <div v-if="quoteConfigOpen" class="uri-help-layer" role="dialog" aria-modal="true" aria-label="在线语录分类" @click.self="quoteConfigOpen = false">
