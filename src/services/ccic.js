@@ -10,6 +10,9 @@ const PROTOCOL = 1
 const CLIENT_ID = 'cytime'
 const WS_BASE_PORT = 13093
 const WS_PORT_RANGE = 10
+const HEARTBEAT_INTERVAL = 30000
+const LESSON_POLL_INTERVAL = 60000
+
 const HANDSHAKE_TIMEOUT = 1200
 const REQUEST_TIMEOUT = 8000
 const URI_HEARTBEAT_INTERVAL = 25000
@@ -35,6 +38,9 @@ class CcicClient {
     this.retryDelay = 1000
     this.retryTimer = null
     this.uriTimer = null
+    this.heartbeatTimer = null
+    this.lessonTimer = null
+    this.missedPings = 0
     this.lastLesson = null
     this.lastError = ''
     this.serverInfo = null
@@ -83,6 +89,7 @@ class CcicClient {
     this.stopped = true
     this.clearRetry()
     this.clearUriHeartbeat()
+    this.stopTimers()
     this.connected = false
     this.connecting = false
     if (this.socket) {
@@ -177,6 +184,8 @@ class CcicClient {
           this.post({ type: 'hello', client: CLIENT_ID, protocol: PROTOCOL })
           this.emit('status', this.snapshot())
           this.emit('connected', message)
+          this.startHeartbeat()
+          this.startLessonPolling()
           void this.refreshLesson()
           resolve()
           return
@@ -355,6 +364,45 @@ class CcicClient {
       clearInterval(this.uriTimer)
       this.uriTimer = null
     }
+  }
+
+  /** 心跳：每 30 秒确认一次长连接还活着，连续两次无响应就断开重连。 */
+  startHeartbeat() {
+    if (this.heartbeatTimer) return
+    this.heartbeatTimer = setInterval(async () => {
+      if (!this.connected) return
+      try {
+        await this.request('ping', {}, 8000)
+        this.missedPings = 0
+      } catch {
+        this.missedPings += 1
+        if (this.missedPings >= 2) {
+          this.missedPings = 0
+          try { this.socket?.close() } catch { /* ignore */ }
+        }
+      }
+    }, HEARTBEAT_INTERVAL)
+  }
+
+  /** 课程状态：每 60 秒主动问一次，不完全依赖宿主的变更推送。 */
+  startLessonPolling() {
+    if (this.lessonTimer) return
+    this.lessonTimer = setInterval(() => {
+      if (!this.connected || this.transport === 'uri') return
+      void this.refreshLesson()
+    }, LESSON_POLL_INTERVAL)
+  }
+
+  stopTimers() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    }
+    if (this.lessonTimer) {
+      clearInterval(this.lessonTimer)
+      this.lessonTimer = null
+    }
+    this.missedPings = 0
   }
 
   async sendUriHeartbeat() {
