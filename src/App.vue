@@ -21,6 +21,8 @@ import { fetchNetworkTime } from './services/timeSync'
 import { locateWeatherCity } from './services/weather'
 import { localDateStr } from './services/duty'
 import { groupImportantDays, importantDayPreviews, importantDayStatus } from './services/importantDays'
+import { ccicClient } from './services/ccic'
+import { startHomeworkNotifier, stopHomeworkNotifier } from './services/homeworkNotifier'
 
 const props = defineProps({ desktopLaunch: Boolean })
 const route = useRoute()
@@ -654,8 +656,33 @@ async function autoLocateWeather() {
   } catch {}
 }
 
-async function initializeDesktopWindow() {
-  // Dedicated homework window must not reshape / focus the main window.
+let stopCcicWatch = null
+
+// 昔连（CCIC）：连接 ClassIsland，并把作业开始/结束交给它播报。
+function startCcicBridge() {
+  stopCcicWatch?.()
+  stopCcicWatch = watch(
+    () => [settingsStore.settings.ccicEnabled, settingsStore.settings.ccicPort],
+    ([enabled, port]) => {
+      if (enabled) {
+        // 端口可能刚被改过，先断开再按新端口重连。
+        ccicClient.stop()
+        ccicClient.setPreferredPort(port)
+        void ccicClient.start()
+        startHomeworkNotifier({
+          homework: () => contentStore.content.homework,
+          enabled: () => settingsStore.settings.ccicHomeworkNotify
+        })
+        return
+      }
+      stopHomeworkNotifier()
+      ccicClient.stop()
+    },
+    { immediate: true }
+  )
+}
+
+async function initializeDesktopWindow() {  // Dedicated homework window must not reshape / focus the main window.
   if (!isDesktop() || isHomeworkWindow.value) return
   const args = await getDesktopStartupArgs().catch(() => [])
   if (disposed) return
@@ -704,6 +731,7 @@ onMounted(async () => {
   } catch {}
   document.documentElement.classList.toggle('homework-window-root', isHomeworkWindow.value)
   settingsStore.setExamMode(false)
+  startCcicBridge()
   if (settingsStore.settings.showWeather) weatherStore.refresh(settingsStore.settings.weatherCityNum)
   autoLocateWeather()
   contentStore.recordSchoolDay()
@@ -800,6 +828,10 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   disposed = true
+  stopCcicWatch?.()
+  stopCcicWatch = null
+  stopHomeworkNotifier()
+  ccicClient.stop()
   launchController?.abort()
   timeSyncController?.abort()
   wakeLockDisposed = true

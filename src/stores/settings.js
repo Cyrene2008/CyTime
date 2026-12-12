@@ -101,7 +101,10 @@ export const defaultSettings = {
   homeworkStatusUpcomingColor: '#c87a00',
   homeworkStatusEndedColor: '',
   homeworkTimeColor: '',
-  homeworkTimeFontSize: 10
+  homeworkTimeFontSize: 10,
+  ccicEnabled: true,
+  ccicPort: 0,
+  ccicHomeworkNotify: true
 }
 
 const cloneSettings = value => JSON.parse(JSON.stringify(value))

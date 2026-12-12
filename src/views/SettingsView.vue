@@ -43,7 +43,7 @@ const draft = reactive({
 const activePane = ref('startup')
 const activeGroup = ref(null)
 const groups = [
-  { id: 'workspace', label: '基础功能', description: '启动、显示与课程', icon: 'options-20-regular', items: [{ id: 'startup', label: '启动页面', icon: 'clock-20-regular' }, { id: 'display', label: '显示内容', icon: 'eye-20-regular' }, { id: 'countdown', label: '重要日', icon: 'timer-20-regular' }, { id: 'schedule', label: '课程表', icon: 'calendar-20-regular' }, { id: 'duty', label: '值日管理', icon: 'people-20-regular' }] },
+  { id: 'workspace', label: '基础功能', description: '启动、显示与课程', icon: 'options-20-regular', items: [{ id: 'startup', label: '启动页面', icon: 'clock-20-regular' }, { id: 'display', label: '显示内容', icon: 'eye-20-regular' }, { id: 'countdown', label: '重要日', icon: 'timer-20-regular' }, { id: 'schedule', label: '课程表', icon: 'calendar-20-regular' }, { id: 'duty', label: '值日管理', icon: 'people-20-regular' }, { id: 'ccic', label: '昔连联动', icon: 'link-20-regular' }] },
   { id: 'appearance', label: '视觉外观', description: '大屏、主题、布局与指针', icon: 'color-20-regular', items: [{ id: 'overall', label: '显示与主题', icon: 'color-20-regular' }, { id: 'pointer', label: '指针特效', icon: 'cursor-click-20-regular' }, { id: 'layout', label: '组件布局', icon: 'panel-left-20-regular' }, { id: 'customize', label: '字号与颜色', icon: 'paint-brush-20-regular' }] },
   { id: 'environment', label: '环境提醒', description: '天气与城市', icon: 'alert-20-regular', items: [{ id: 'weather', label: '天气', icon: 'weather-partly-cloudy-day-20-regular' }, { id: 'location', label: '城市', icon: 'location-20-regular' }] },
   { id: 'content', label: '内容语录', description: '语录来源与样式', icon: 'book-open-20-regular', items: [{ id: 'refresh', label: '自动轮换', icon: 'arrow-clockwise-20-regular' }, { id: 'effects', label: '语录样式', icon: 'text-20-regular' }, { id: 'channels', label: '语录来源', icon: 'book-open-20-regular' }] },
@@ -220,6 +220,11 @@ function queueNavSync(animate = false) {
     syncNavIndicator(animate)
   })
 }
+function onCcicPortInput(event) {
+  const digits = String(event?.target?.value ?? '').replace(/[^0-9]/g, '')
+  draft.ccicPort = digits ? Number(digits) : 0
+}
+
 function save() {
   if (!draft.weatherCityNum) { toastRef.value?.add({ title: '请从搜索结果中选择城市', duration: 2400 }); return }
   settingsStore.update({ ...draft })
@@ -607,6 +612,13 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="activePane === 'duty'"><span class="settings-kicker">基础功能</span><h2>值日管理</h2><p class="settings-lead">管理成员、任务和轮换排班。</p><DutySettingsPanel :draft="draft" /></template>
+        <template v-else-if="activePane === 'ccic'">
+          <span class="settings-kicker">跨程序联动</span><h2>昔连 · 连接 ClassIsland</h2><p class="settings-lead">借助昔连插件，把作业开始与结束的提醒交给 ClassIsland 播放。需要 ClassIsland 正在运行，并启用「昔连」插件。</p>
+          <section class="setting-card setting-row"><div><h3>启用昔连联动</h3><p>自动探测本机 13093 端口上的昔连服务，端口被占用时会继续向后寻找。</p></div><button type="button" class="switch" :class="{ on: draft.ccicEnabled }" :aria-pressed="draft.ccicEnabled" @click="draft.ccicEnabled = !draft.ccicEnabled"><i></i></button></section>
+          <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>作业开始 / 结束提醒</h3><p>标题「任务开始」「任务结束」各显示 5 秒，正文 20 秒，强调并置顶。同一时刻多个作业并列播报，只报科目与时间区间；与其它提醒冲突时自动排队避让。</p></div><button type="button" class="switch" :class="{ on: draft.ccicHomeworkNotify }" :aria-pressed="draft.ccicHomeworkNotify" @click="draft.ccicHomeworkNotify = !draft.ccicHomeworkNotify"><i></i></button></section>
+          <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>连接端口</h3><p>留空或填 0 自动探测（从 13093 起向后找）；如果你在 ClassIsland 里改过端口，就填这里。</p></div><input class="setting-input ccic-port-input" :value="draft.ccicPort || ''" placeholder="自动" inputmode="numeric" @input="onCcicPortInput" /></section>
+        </template>
+
         <template v-else-if="activePane === 'overall'">
           <span class="settings-kicker">视觉外观</span><h2>显示与主题</h2><p class="settings-lead">从电脑桌面到教室投屏，先选阅读场景，再细调字号与颜色。</p>
           <section class="setting-card">
@@ -727,6 +739,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.ccic-port-input { width: 120px; flex: none; }
 .display-layout-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px; margin: 12px 0; padding: 0; border: 0; min-width: 0; }
 .display-layout-options label { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--border-strong); border-radius: 7px; cursor: pointer; }
 .display-layout-options label.selected { border-color: var(--accent); background: var(--accent-50); }
