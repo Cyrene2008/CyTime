@@ -662,12 +662,13 @@ let stopCcicWatch = null
 function startCcicBridge() {
   stopCcicWatch?.()
   stopCcicWatch = watch(
-    () => [settingsStore.settings.ccicEnabled, settingsStore.settings.ccicPort],
-    ([enabled, port]) => {
+    () => [settingsStore.settings.ccicEnabled, settingsStore.settings.ccicPort, settingsStore.settings.ccicTransport],
+    ([enabled, port, transport]) => {
       if (enabled) {
-        // 端口可能刚被改过，先断开再按新端口重连。
+        // 端口或连接方式可能刚被改过，先断开再重连。
         ccicClient.stop()
         ccicClient.setPreferredPort(port)
+        ccicClient.setTransport(transport)
         void ccicClient.start()
         startHomeworkNotifier({
           homework: () => contentStore.content.homework,

@@ -104,6 +104,7 @@ export const defaultSettings = {
   homeworkTimeFontSize: 10,
   ccicEnabled: true,
   ccicPort: 0,
+  ccicTransport: 'auto',
   ccicHomeworkNotify: true
 }
 

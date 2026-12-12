@@ -40,6 +40,8 @@ class CcicClient {
     this.serverInfo = null
     // 用户在设置里手动指定的端口；0 表示自动探测。
     this.preferredPort = 0
+    // 连接方式：'auto' | 'ws' | 'uri'（URI 为单向通道，只能投递命令）
+    this.transport = 'auto'
   }
 
   on(event, handler) {
@@ -61,6 +63,17 @@ class CcicClient {
   async start() {
     if (!this.stopped) return this.connected
     this.stopped = false
+
+    if (this.transport === 'uri') {
+      this.connected = true
+      this.port = 0
+      this.lastError = ''
+      this.emit('status', this.snapshot())
+      this.startUriHeartbeat()
+      void this.sendUriHeartbeat()
+      return true
+    }
+
     await this.connect()
     this.startUriHeartbeat()
     return this.connected
@@ -101,6 +114,12 @@ class CcicClient {
       this.connecting = false
       this.emit('status', this.snapshot())
     }
+  }
+
+  /** 设置连接方式。 */
+  setTransport(mode) {
+    const value = String(mode || 'auto')
+    this.transport = ['auto', 'ws', 'uri'].includes(value) ? value : 'auto'
   }
 
   /** 设置首选端口（0 表示自动探测）。 */
@@ -275,6 +294,35 @@ class CcicClient {
     return this.request('broadcast', { signal, source: CLIENT_ID })
   }
 
+  /**
+   * 通过 URI 单向投递一条通知。没有回执，无法确认是否播放。
+   */
+  async notifyViaUri(payload) {
+    if (!isTauriRuntime()) {
+      return { accepted: false, reason: 'uri-needs-desktop' }
+    }
+
+    const query = new URLSearchParams({
+      from: CLIENT_ID,
+      title: String(payload?.title ?? ''),
+      titleDuration: String(payload?.titleDuration ?? 5),
+      content: String(payload?.content ?? ''),
+      contentDuration: String(payload?.contentDuration ?? 20),
+      speech: payload?.speech ? '1' : '0',
+      emphasize: payload?.emphasize ? '1' : '0',
+      topmost: payload?.topmost ? '1' : '0'
+    })
+
+    try {
+      await window.__TAURI_INTERNALS__.invoke('plugin:opener|open_url', {
+        url: `classisland://plugins/ccic/notify?${query.toString()}`
+      })
+      return { accepted: true, via: 'uri' }
+    } catch (error) {
+      return { accepted: false, reason: error?.message || String(error) }
+    }
+  }
+
   scheduleRetry() {
     if (this.stopped || this.retryTimer) return
     const delay = this.retryDelay
@@ -296,7 +344,8 @@ class CcicClient {
   startUriHeartbeat() {
     if (!isTauriRuntime() || this.uriTimer) return
     this.uriTimer = setInterval(() => {
-      if (this.connected || this.stopped) return
+      if (this.stopped) return
+      if (this.transport !== 'uri' && this.connected) return
       void this.sendUriHeartbeat()
     }, URI_HEARTBEAT_INTERVAL)
   }

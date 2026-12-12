@@ -220,6 +220,11 @@ function queueNavSync(animate = false) {
     syncNavIndicator(animate)
   })
 }
+function onCcicTransportInput(event) {
+  const mode = String(event?.target?.value || 'auto')
+  draft.ccicTransport = ['auto', 'ws', 'uri'].includes(mode) ? mode : 'auto'
+}
+
 function onCcicPortInput(event) {
   const digits = String(event?.target?.value ?? '').replace(/[^0-9]/g, '')
   draft.ccicPort = digits ? Number(digits) : 0
@@ -616,6 +621,7 @@ onBeforeUnmount(() => {
           <span class="settings-kicker">跨程序联动</span><h2>昔连 · 连接 ClassIsland</h2><p class="settings-lead">借助昔连插件，把作业开始与结束的提醒交给 ClassIsland 播放。需要 ClassIsland 正在运行，并启用「昔连」插件。</p>
           <section class="setting-card setting-row"><div><h3>启用昔连联动</h3><p>自动探测本机 13093 端口上的昔连服务，端口被占用时会继续向后寻找。</p></div><button type="button" class="switch" :class="{ on: draft.ccicEnabled }" :aria-pressed="draft.ccicEnabled" @click="draft.ccicEnabled = !draft.ccicEnabled"><i></i></button></section>
           <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>作业开始 / 结束提醒</h3><p>标题「任务开始」「任务结束」各显示 5 秒，正文 20 秒，强调并置顶。同一时刻多个作业并列播报，只报科目与时间区间；与其它提醒冲突时自动排队避让。</p></div><button type="button" class="switch" :class="{ on: draft.ccicHomeworkNotify }" :aria-pressed="draft.ccicHomeworkNotify" @click="draft.ccicHomeworkNotify = !draft.ccicHomeworkNotify"><i></i></button></section>
+          <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>连接方式</h3><p>URI 是单向通道，只能投递通知、无法查询课表；gRPC 目前留给原生客户端，尚未内置。</p></div><select class="setting-input ccic-port-input" :value="draft.ccicTransport" @change="onCcicTransportInput"><option value="auto">自动 · 优先 WebSocket</option><option value="ws">WebSocket</option><option value="uri">URI · 单向</option></select></section>
           <section v-if="draft.ccicEnabled" class="setting-card setting-row"><div><h3>连接端口</h3><p>留空或填 0 自动探测（从 13093 起向后找）；如果你在 ClassIsland 里改过端口，就填这里。</p></div><input class="setting-input ccic-port-input" :value="draft.ccicPort || ''" placeholder="自动" inputmode="numeric" @input="onCcicPortInput" /></section>
         </template>
 

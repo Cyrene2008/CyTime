@@ -86,7 +86,7 @@ function enqueue(title, content) {
     .then(async () => {
       if (!content || !ccicClient.connected) return
       try {
-        await ccicClient.notify({
+        const payload = {
           title,
           titleDuration: TITLE_SECONDS,
           content,
@@ -94,7 +94,15 @@ function enqueue(title, content) {
           emphasize: true,
           topmost: true,
           wait: true
-        })
+        }
+
+        if (ccicClient.transport === 'uri') {
+          // URI 没有播放回执，给一个固定间隔避免把请求挤在一起。
+          await ccicClient.notifyViaUri(payload)
+          await new Promise(resolve => setTimeout(resolve, 400))
+        } else {
+          await ccicClient.notify(payload)
+        }
       } catch (error) {
         console.warn('[ccic] 作业提醒发送失败:', error)
       }
