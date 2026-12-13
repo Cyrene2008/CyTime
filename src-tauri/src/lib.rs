@@ -30,7 +30,29 @@ mod win_priority {
         PROCESS_SET_INFORMATION,
     };
 
-    /// 老机器冷启动时把主进程与 WebView2 子孙进程一起提到 HIGH。
+    // 提前到创建 WebView 之前。保持 HIGH，给输入、磁盘和桌面合成器留出调度机会。
+    pub fn boost_main() {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, ProcessPowerThrottling, SetProcessInformation, SetThreadPriority,
+            PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            PROCESS_POWER_THROTTLING_STATE, THREAD_PRIORITY_HIGHEST,
+        };
+        unsafe {
+            SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            let throttling = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                StateMask: 0,
+            };
+            SetProcessInformation(
+                GetCurrentProcess(), ProcessPowerThrottling,
+                &throttling as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            );
+        }
+    }
+
     pub fn boost_tree() {
         unsafe {
             SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
@@ -72,7 +94,7 @@ mod win_priority {
             }
             for pid in queue.into_iter().skip(1) {
                 let Some(name) = names.get(&pid) else { continue };
-                if !name.starts_with("msedgewebview2") {
+                if name != "msedgewebview2.exe" {
                     continue;
                 }
                 let handle = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
@@ -422,8 +444,14 @@ fn reveal_main_window(app: &AppHandle, window: &WebviewWindow) -> Result<(), Str
         window.maximize().map_err(|error| error.to_string())?;
     }
     window.show().map_err(|error| error.to_string())?;
+    let _ = window.emit("cytime:main-shown", ());
+    // Late-created WebView2 renderers may have missed the initial boost window.
+    #[cfg(windows)]
+    std::thread::spawn(win_priority::boost_tree);
     if mode != Some(WindowMode::Mini) {
-        window.set_focus().map_err(|error| error.to_string())?;
+        // Windows can refuse the foreground request during login. The window
+        // is already shown, so this must not cancel the first animation.
+        let _ = window.set_focus();
     }
     Ok(())
 }
@@ -684,6 +712,8 @@ pub fn run() {
             return;
         }
     };
+    #[cfg(windows)]
+    win_priority::boost_main();
     clear_stale_webview_cache();
     tauri::Builder::default()
         .manage(PendingUris::default())
@@ -699,19 +729,8 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             {
-                use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetPriorityClass, SetThreadPriority, SetProcessInformation, ProcessPowerThrottling, PROCESS_POWER_THROTTLING_STATE, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, HIGH_PRIORITY_CLASS, THREAD_PRIORITY_HIGHEST};
-                unsafe {
-                    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-                    let throttling = PROCESS_POWER_THROTTLING_STATE {
-                        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-                        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-                        StateMask: 0,
-                    };
-                    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling as *const _ as *const std::ffi::c_void, std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32);
-                }
-                win_priority::boost_tree();
                 std::thread::spawn(|| {
+                    win_priority::boost_tree();
                     for _ in 0..20 {
                         std::thread::sleep(std::time::Duration::from_millis(1500));
                         win_priority::boost_tree();

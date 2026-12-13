@@ -83,6 +83,7 @@ export function parseBackup(input) {
     for (const key of ['members', 'rosters', 'schoolDays', 'activeDays', 'holidays']) {
       if (own(duty, key)) requireValue(Array.isArray(duty[key]), '值日名单')
     }
+    if (own(duty, 'cleaningEnabled')) requireValue(typeof duty.cleaningEnabled === 'boolean', '清洁排班开关')
     if (own(duty, 'cleaningPlans')) requireValue(validCleaningPlans(duty.cleaningPlans), '清洁排班')
     for (const member of duty.members || []) requireValue(record(member) && typeof member.id === 'string' && typeof member.name === 'string', '成员名单')
     for (const roster of duty.rosters || []) {
@@ -126,7 +127,7 @@ export function backupGroupDetail(group, backup) {
   if (group.id === 'duty') {
     const plan = content.duty?.cleaningPlans?.at(-1)
     const base = `${content.duty?.members?.length || 0} 人 · ${content.duty?.rosters?.length || 0} 份名单`
-    return plan ? `${base} · 清洁排班 ${plan.male.length + plan.female.length} 人` : base
+    return plan ? `${base} · 清洁排班 ${plan.male.length + plan.female.length + (plan.unknown?.length || 0)} 人` : base
   }
   if (group.id === 'time') return `${backup.time?.countdowns?.length || 0} 个倒计时 · ${backup.time?.timers?.length || 0} 个计时器`
   if (group.id === 'notepad') return content.notepad ? '已保存笔记' : '空白笔记'

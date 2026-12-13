@@ -78,6 +78,7 @@ export const defaultSettings = {
   blackboardWidth: 290,
   homeworkOffsetX: 0,
   homeworkPageInterval: 10,
+  homeworkCopySpeed: 30,
   uiScale: 100,
   timeSyncEnabled: true,
   timeSyncSource: 'system',

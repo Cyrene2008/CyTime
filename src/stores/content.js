@@ -16,6 +16,7 @@ const { dailyQuotes, flameJourneyQuotes, quoteMetadata, universityMottos } = quo
 const defaultDuty = () => ({
   members: [],
   cleaningPlans: [],
+  cleaningEnabled: true,
   rosters: [],
   schoolDays: [],
   activeDays: [],
@@ -292,12 +293,24 @@ export const useContentStore = defineStore('content', () => {
     persist()
   }
   let savingCleaningPlans = false
-  async function saveCleaningPlans(cleaningPlans) {
+  async function saveCleaningPlans(cleaningPlans, newMembers = []) {
     if (savingCleaningPlans) throw new Error('正在保存上一份清洁名单，请稍后重试')
     savingCleaningPlans = true
     try {
       // Publish the new rotation only after the browser and desktop have accepted it.
-      const updated = { ...content, duty: { ...content.duty, cleaningPlans } }
+      const members = content.duty.members.map(member => ({ ...member }))
+      const known = new Map(members.map(m => [m.name, m]))
+      for (const { name, gender, enName } of newMembers) {
+        const current = known.get(name)
+        if (current) {
+          if (!current.gender && gender) current.gender = gender
+          continue
+        }
+        const entry = { id: id('member'), name, gender: gender || '', enName: enName || '' }
+        members.push(entry)
+        known.set(name, entry)
+      }
+      const updated = { ...content, duty: { ...content.duty, cleaningPlans, members: sortMembersPinyin(members) } }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
       try {
         await persistDesktopValue(STORAGE_KEY, updated)
@@ -306,6 +319,8 @@ export const useContentStore = defineStore('content', () => {
         throw error
       }
       content.duty.cleaningPlans = cleaningPlans
+      if (newMembers.length) content.duty.members = updated.duty.members
+      persist()
     } catch {
       throw new Error('清洁名单保存失败，原排班已保留。请检查设备存储后重试。')
     } finally {

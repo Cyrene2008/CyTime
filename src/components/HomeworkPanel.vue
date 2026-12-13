@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { homeworkPageMs } from '../services/homeworkTiming'
 import { useContentStore } from '../stores/content'
 import { useSettingsStore } from '../stores/settings'
 import { chooseAndSaveFile } from '../services/desktop'
@@ -253,7 +254,6 @@ function setPage(next) {
   const panel = panelRef.value
   const from = panel ? panel.offsetHeight : 0
   page.value = target
-  startRotateTimer()
   nextTick(() => {
     const el = panelRef.value
     if (!el || !from || typeof el.animate !== 'function') return
@@ -489,15 +489,27 @@ function adjustFont(amount) {
   settingsStore.update({ homeworkFontSize: next })
 }
 
+const drawing = inject('cytimeDrawing', ref(false))
+const visible = ref(!document.hidden)
+const updateVisibility = () => { visible.value = !document.hidden }
+const cycle = ref(0)
+const timedItems = computed(() => pages.value[page.value - 1] || [])
+const pageMs = computed(() => homeworkPageMs(timedItems.value,
+  settingsStore.settings.homeworkPageInterval, settingsStore.settings.homeworkCopySpeed))
+const canRotate = computed(() => visuallyActive.value && visible.value && !drawing.value &&
+  !editorOpen.value && !historyOpen.value && pageCount.value > 1)
+
+// A stable scalar key keeps the one-second status refresh from restarting the timer.
+const pageKey = computed(() => JSON.stringify(timedItems.value.map(i => [i.id, i.subject, i.content])))
 function startRotateTimer() {
-  window.clearInterval(rotateTimer)
-  if (!visuallyActive.value) return
-  const interval = (settingsStore.settings.homeworkPageInterval || 10) * 1000
-  rotateTimer = window.setInterval(() => {
-    if (editorOpen.value || historyOpen.value || pageCount.value <= 1) return
-    setPage(page.value + 1)
-  }, interval)
+  window.clearTimeout(rotateTimer)
+  if (!canRotate.value || !pageMs.value) return
+  cycle.value++
+  rotateTimer = window.setTimeout(() => {
+    if (canRotate.value) setPage(page.value + 1)
+  }, pageMs.value)
 }
+watch([page, pageKey, pageMs, canRotate], startRotateTimer, { flush: 'post' })
 
 let safeObserver = null
 function observeSafeArea() {
@@ -512,7 +524,7 @@ function observeSafeArea() {
 
 function syncVisualActivity() {
   window.clearInterval(nowTimer)
-  window.clearInterval(rotateTimer)
+  window.clearTimeout(rotateTimer)
   if (!visuallyActive.value) {
     if (measureHandle) cancelAnimationFrame(measureHandle)
     measureHandle = 0
@@ -559,6 +571,7 @@ function restoreHistoryItem(item) {
 }
 
 onMounted(() => {
+  document.addEventListener('visibilitychange', updateVisibility)
   contentStore.archivePastHomework()
   syncVisualActivity()
   window.addEventListener('resize', scheduleMeasure)
@@ -570,7 +583,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  window.clearInterval(rotateTimer)
+  document.removeEventListener('visibilitychange', updateVisibility)
+  window.clearTimeout(rotateTimer)
   window.clearInterval(nowTimer)
   window.clearTimeout(floatIdleTimer)
   window.clearTimeout(templateNoticeTimer)
@@ -583,7 +597,7 @@ onUnmounted(() => {
 })
 
 watch(visuallyActive, syncVisualActivity, { flush: 'post' })
-watch(() => visibleItems.value.map(item => item.id).join('|'), scheduleMeasure, { flush: 'post' })
+watch(() => JSON.stringify(visibleItems.value.map(i => [i.id, i.subject, i.content, i.startAt, i.dueAt])), scheduleMeasure, { flush: 'post' })
 watch(() => sortedItems.value.length, scheduleMeasure, { flush: 'post' })
 watch([editorOpen, historyOpen], ([editing, hist], previous) => {
   if (!props.manageFloat) return
@@ -600,9 +614,6 @@ watch(() => [settingsStore.settings.homeworkWidth, settingsStore.settings.homewo
   scheduleMeasure()
 }, { flush: 'post' })
 
-watch(() => settingsStore.settings.homeworkPageInterval, () => {
-  startRotateTimer()
-})
 
 watch(subjectChoice, subject => {
   applySubjectTemplate(subject)
@@ -654,7 +665,7 @@ watch(subjectPresets, list => {
       <p v-if="!items.length" class="homework-empty">还没有布置作业</p>
     </div>
     <div v-if="pageCount > 1" class="homework-pager">
-      <div class="homework-pager-track" aria-hidden="true"><i :key="`${page}-${settingsStore.settings.homeworkPageInterval}`" :style="{ animationDuration: `${(settingsStore.settings.homeworkPageInterval || 10) * 1000}ms` }"></i></div>
+      <div class="homework-pager-track" aria-hidden="true"><i v-if="canRotate" :key="cycle" :style="{ animationDuration: `${pageMs}ms` }"></i></div>
       <div class="homework-pager-controls">
         <button type="button" class="micro-button" aria-label="上一页" @click="setPage(page - 1)">‹</button>
         <span>{{ page }} / {{ pageCount }}</span>

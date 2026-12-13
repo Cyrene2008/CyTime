@@ -1,9 +1,10 @@
+import { parseCleaningTable } from './cleaningTable.js'
 import { parseRosterFile, workbookFile } from '../utils/dutyRoster.js'
 
 export async function readCleaningRoster(file, signal, selection = {}) {
   const readHere = async () => {
     signal.throwIfAborted()
-    return parseRosterFile(file.name, await file.arrayBuffer(), { ...selection, requireComplete: true, interactive: true })
+    return (selection.table ? parseCleaningTable : parseRosterFile)(file.name, await file.arrayBuffer(), { ...selection, requireComplete: true, interactive: true })
   }
   const smallTextFile = !workbookFile(file.name) && file.size <= 64 * 1024
   if (smallTextFile || typeof Worker === 'undefined') return readHere()

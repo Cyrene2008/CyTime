@@ -20,7 +20,7 @@ const displayDate = computed(() => pinnedDate.value || realToday.value)
 const atToday = computed(() => !pinnedDate.value || pinnedDate.value === realToday.value)
 
 const sections = computed(() => resolveDay(duty.value, displayDate.value))
-const hasRoster = computed(() => duty.value.rosters.length > 0 || Boolean(duty.value.cleaningPlans?.length))
+const hasRoster = computed(() => duty.value.rosters.some(r => r.enabled !== false) || (duty.value.cleaningEnabled !== false && Boolean(duty.value.cleaningPlans?.length)))
 const hasPrev = computed(() => Boolean(nextDutyDate(duty.value, displayDate.value, -1)))
 const hasNext = computed(() => Boolean(nextDutyDate(duty.value, displayDate.value, 1)))
 

@@ -675,7 +675,7 @@ onBeforeUnmount(() => {
           <span class="settings-kicker">视觉外观</span><h2>指针特效</h2><p class="settings-lead">预览主题光标，设置绘制过场的范围和音效。</p>
           <section class="setting-card">
             <div class="setting-row">
-              <div><h3>指针特效</h3><p>普通箭头跟随主题色。打开、刷新或用鼠标切换到启用的页面时播放绘制，按 Esc 可跳过。设置和弹窗直接打开；触屏和系统减少动态效果时保留原样。</p></div>
+              <div><h3>指针特效</h3><p>打开、刷新或用触屏、手写笔、鼠标切换到启用的页面时播放绘制。按 Esc 可跳过。系统开启减少动态效果或强制颜色时暂停绘制。</p></div>
               <button type="button" class="switch" role="switch" aria-label="指针特效" :class="{ on: draft.swarmEffects }" :aria-checked="draft.swarmEffects" @click="togglePointerEffects"><i></i></button>
             </div>
             <div class="setting-row">
@@ -707,7 +707,10 @@ onBeforeUnmount(() => {
         <template v-else-if="activePane === 'layout'">
           <span class="settings-kicker">视觉外观</span><h2>组件布局</h2><p class="settings-lead">调整状态栏与面板的大小和位置。</p>
           <section class="setting-card"><h3>状态栏</h3><label class="range-control">整体缩放 <strong>{{ draft.statusDockScale }}%</strong><input v-model.number="draft.statusDockScale" type="range" min="60" max="150" step="5" /></label><label class="range-control">垂直位置 <strong>{{ draft.statusDockOffsetY }}px</strong><input v-model.number="draft.statusDockOffsetY" type="range" min="0" max="240" step="2" /></label></section>
-          <section class="setting-card"><h3>作业板</h3><label class="range-control">面板宽度 <strong>{{ draft.homeworkWidth }}px</strong><input v-model.number="draft.homeworkWidth" type="range" min="200" max="520" step="10" /></label><label class="range-control">贴边偏移 <strong>{{ draft.homeworkOffsetX }}px</strong><input v-model.number="draft.homeworkOffsetX" type="range" min="0" max="240" step="4" /></label><label class="range-control">翻页间隔 <strong>{{ draft.homeworkPageInterval }} 秒</strong><input v-model.number="draft.homeworkPageInterval" type="range" min="3" max="60" step="1" /></label></section>
+          <section class="setting-card"><h3>作业板</h3><label class="range-control">面板宽度 <strong>{{ draft.homeworkWidth }}px</strong><input v-model.number="draft.homeworkWidth" type="range" min="200" max="520" step="10" /></label><label class="range-control">贴边偏移 <strong>{{ draft.homeworkOffsetX }}px</strong><input v-model.number="draft.homeworkOffsetX" type="range" min="0" max="240" step="4" /></label><label class="range-control">每条最短停留 <strong>{{ draft.homeworkPageInterval }} 秒</strong><input v-model.number="draft.homeworkPageInterval" type="range" min="3" max="60" step="1" /></label>
+            <label class="range-control">抄写速度 <strong>{{ draft.homeworkCopySpeed }} 字/分钟</strong><input v-model.number="draft.homeworkCopySpeed" type="range" min="10" max="60" step="1" /></label>
+            <p>逐条估算抄写科目和正文 1.5 遍的时间，取每条的估算值与最短停留时间中较长者，再按页相加。固定显示的作业不重复计时。只有一页时保持显示。</p>
+          </section>
           <section class="setting-card"><h3>小黑板</h3><label class="range-control">面板宽度 <strong>{{ draft.blackboardWidth }}px</strong><input v-model.number="draft.blackboardWidth" type="range" min="200" max="520" step="10" /></label></section>
         </template>
 

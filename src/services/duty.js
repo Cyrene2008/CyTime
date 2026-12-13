@@ -166,8 +166,12 @@ export function setStartupRotationPolicy(duty, enabled, date = localDateStr()) {
   }
 }
 
+function activeCleaning(duty) {
+  return duty.cleaningEnabled === false ? [] : duty.cleaningPlans
+}
+
 export function applicableDate(duty, dateStr, today = localDateStr()) {
-  return cleaningSections(duty.cleaningPlans, dateStr).length > 0 || (duty.rosters || []).some(roster => rosterApplies(duty, roster, dateStr, today))
+  return cleaningSections(activeCleaning(duty), dateStr).length > 0 || (duty.rosters || []).some(roster => rosterApplies(duty, roster, dateStr, today))
 }
 
 export function nextRosterDate(duty, roster, from, direction, today = localDateStr()) {
@@ -189,7 +193,7 @@ export function nextRosterDate(duty, roster, from, direction, today = localDateS
 
 export function nextDutyDate(duty, from, direction, today = localDateStr()) {
   const dates = (duty.rosters || []).map(roster => nextRosterDate(duty, roster, from, direction, today)).filter(Boolean)
-  const cleaning = nextCleaningDate(duty.cleaningPlans, from, direction)
+  const cleaning = nextCleaningDate(activeCleaning(duty), from, direction)
   if (cleaning) dates.push(cleaning)
   dates.sort()
   return (direction < 0 ? dates.at(-1) : dates[0]) || null
@@ -247,7 +251,7 @@ export function resolveDay(duty, dateStr, today = localDateStr()) {
   const sections = (duty.rosters || [])
     .filter(roster => rosterApplies(duty, roster, dateStr, today))
     .map(roster => ({ roster, ...resolveRosterDay(duty, roster, dateStr, today) }))
-  return [...cleaningSections(duty.cleaningPlans, dateStr), ...sections]
+  return [...cleaningSections(activeCleaning(duty), dateStr), ...sections]
 }
 
 export function dutyStats(duty, roster, from, to = localDateStr()) {

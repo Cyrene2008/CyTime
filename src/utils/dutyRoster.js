@@ -2,7 +2,7 @@ import { parseCsvRows, serializeCsv } from './csv.js'
 
 const CSV_HEADERS = ['名单名称', '名单ID', '中文名', '英文名', '性别', '小组名称', '小组英文名', '小组ID', '人员UUID', '白名单']
 
-function decodeRoster(bytes) {
+export function decodeRoster(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
@@ -104,7 +104,8 @@ function mappedHeaderColumn(rows, start, keys) {
 function rowsToMembers(all, listName, requireComplete, options = {}) {
   const rows = all.filter(row => row.some(value => String(value ?? '').trim()))
   if (!rows.length) throw new Error('名单内容为空')
-  const header = headerAt(rows)
+  let header = headerAt(rows)
+  if (header < 0 && options.optionalGender) header = rows.findIndex(row => findColumn(row.map(normalizeHeader), NAME_KEYS) >= 0)
   if (header < 0 && options.interactive && !options.mapping) {
     const split = rows.findIndex(row => splitGenderHeader(row))
     if (split >= 0) return splitGenderMembers(rows, split, listName)
@@ -124,7 +125,7 @@ function rowsToMembers(all, listName, requireComplete, options = {}) {
   const duplicate = [NAME_KEYS, GENDER_KEYS].some(keys => first.filter(header => keys.includes(header)).length > 1)
   if (mapping) {
     const { name, gender, extra, start } = mapping
-    if (![name, gender].every(n => Number.isInteger(n) && n >= 0) || name === gender ||
+    if (!Number.isInteger(name) || name < 0 || !Number.isInteger(gender) || gender < (options.optionalGender ? -1 : 0) || name === gender ||
       (extra >= 0 && (extra === name || extra === gender)) || !Number.isInteger(start) || start < 1) throw new Error('请检查首行和所选列，每个用途需要不同的列')
     if (Boolean(mapping.male) !== Boolean(mapping.female) || (mapping.male && mapping.male === mapping.female)) throw new Error('自定义性别值需同时填写，且两者应不同')
     const mappedClass = mappedHeaderColumn(rows, start, LISTNAME_KEYS)
@@ -135,11 +136,11 @@ function rowsToMembers(all, listName, requireComplete, options = {}) {
       en: [name, gender, extra, classColumn].includes(englishColumn) ? -1 : englishColumn }
     dataRows = rows.filter(row => row.sourceRow >= start)
   } else if (requireComplete) {
-    if (options.interactive && (duplicate || (!pairs && (nameIndex < 0 || genderIndex < 0)))) {
+    if (options.interactive && (duplicate || (!pairs && (nameIndex < 0 || (genderIndex < 0 && !options.optionalGender))))) {
       return ask('请确认表格中的姓名列、性别列和第一位同学所在行。')
     }
     if (hasHeader && nameIndex < 0) throw new Error('名单表头缺少姓名列（中文名/姓名）')
-    if (hasHeader && genderIndex < 0) throw new Error('清洁名单表头缺少性别列')
+    if (hasHeader && genderIndex < 0 && !options.optionalGender) throw new Error('清洁名单表头缺少性别列')
     if (duplicate) throw new Error('姓名或性别表头重复，请保留一列')
   }
   if (hasHeader && columns.name < 0) throw new Error('名单表头缺少姓名列')
@@ -181,9 +182,10 @@ function rowsToMembers(all, listName, requireComplete, options = {}) {
     }
     let gender = normalizeGender(raw)
     if (mapping?.male) gender = raw === mapping.male ? 'male' : raw === mapping.female ? 'female' : ''
-    if (mapping && !gender) throw new Error(`第 ${row.sourceRow} 行的性别值「${raw}」与所选格式不符，请核对。`)
-    if (options.interactive && !mapping && (!gender || names.has(cn))) {
-      return ask(!gender ? `第 ${row.sourceRow} 行的性别值需要确认。可填写表中代表男、女的原始值。` : `发现重名「${cn}」。可选学号等稳定的区分列。`)
+    const missing = !gender && (!options.optionalGender || Boolean(raw))
+    if (mapping && missing) throw new Error(`第 ${row.sourceRow} 行的性别值「${raw}」与所选格式不符，请核对。`)
+    if (options.interactive && !mapping && (missing || names.has(cn))) {
+      return ask(missing ? `第 ${row.sourceRow} 行的性别值需要确认。可填写表中代表男、女的原始值。` : `发现重名「${cn}」。可选学号等稳定的区分列。`)
     }
     names.add(cn)
     members.push({ name: cn, enName: columns.en >= 0 ? String(row[columns.en] ?? '').trim() : '', gender })

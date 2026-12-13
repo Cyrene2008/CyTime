@@ -1,3 +1,4 @@
+import { handoverPlan, handoverSections, historySections, planMembers, validHandover, validHistory } from './cleaningHandover.js'
 import { dateAdd, isDateString, weekdayIndex } from '../utils/dutyDate.js'
 import { checkRules, defaultRules, periods, sectionInfo, weeklyDemand } from './cleaningRules.js'
 
@@ -30,10 +31,16 @@ function weekDays(start, rules) {
 
 export function nextCleaningDate(plans, from, direction) {
   if (!plans?.length || !isDateString(from) || ![1, -1].includes(direction)) return null
+  const imported = plans[0].history || []
+  const earlier = imported.filter(line => line.date < from).at(-1)?.date
+  if (direction > 0 && from < plans[0].start) {
+    const recorded = imported.find(line => line.date > from)
+    if (recorded) return recorded.date
+  }
   let cursor = dateAdd(from, direction)
   while (cursor) {
     if (cursor < plans[0].start) {
-      if (direction < 0) return null
+      if (direction < 0) return earlier || null
       cursor = plans[0].start
     }
     const plan = cleaningPlanOn(plans, cursor)
@@ -99,7 +106,7 @@ function rosterGroups(members) {
 }
 
 function sameMembers(plan, groups) {
-  return plan && ['male', 'female'].every(key => {
+  return plan && !plan.unknown?.length && ['male', 'female'].every(key => {
     const last = new Set(plan[key])
     return last.size === groups[key].length && groups[key].every(person => last.has(person))
   })
@@ -164,6 +171,13 @@ function appendPlan(plans, groups, end) {
   plans.push(plan)
 }
 
+export function sameRotation(plan, members, rules, restDays) {
+  const signature = people => people.map(m => JSON.stringify([m.name, m.gender || ''])).sort()
+  return plan && JSON.stringify(plan.rules || defaultRules) === JSON.stringify(rules) &&
+    (plan.restDays ?? 6) === restDays &&
+    JSON.stringify(signature(planMembers(plan))) === JSON.stringify(signature(members))
+}
+
 export function updateCleaningPlans(plans, roster, start, rules = cleaningPlanOn(plans, start)?.rules || defaultRules) {
   if (!isDateString(start)) throw new Error('请选择有效的生效日期')
   checkRules(rules)
@@ -172,6 +186,12 @@ export function updateCleaningPlans(plans, roster, start, rules = cleaningPlanOn
     title: rule.title, days: [...rule.days], time: rule.time,
     jobs: rule.jobs.map(({ name, count, gender }) => ({ name, count, gender }))
   }))
+  if (plans.some(p => p.weeks)) {
+    const current = cleaningPlanOn(plans, start)
+    const rest = current?.restDays ?? 6
+    if (current && sameRotation(current, roster.members, rules, rest)) return plans
+    return continueCleaningPlans(plans, roster, start, rules, [], rest)
+  }
   const groups = rosterGroups(roster.members)
   if (samePlan(cleaningPlanOn(plans, start), groups, rules)) return plans
   const next = plans.filter(plan => plan.start < start)
@@ -186,17 +206,60 @@ export function updateCleaningPlans(plans, roster, start, rules = cleaningPlanOn
   return next
 }
 
+// Build a detached candidate. Published dates always win over a second import.
+// A later scheduled change is never discarded implicitly.
+export function continueCleaningPlans(plans, roster, start, rules, records = [], restDays = 6) {
+  if (!isDateString(start)) throw new Error('请选择有效的接续日期')
+  if (plans.some(plan => plan.start > start)) throw new Error('已有更晚生效的计划，请在最后一份计划生效后接续')
+  const previous = plans.filter(plan => plan.start < start)
+  const first = plans[0]
+  const original = first?.history || []
+  const locked = new Set(original.map(line => line.date))
+  const past = records.filter(line => line.date < start && (!first || line.date < first.start) && !locked.has(line.date))
+  const history = [...original, ...past].sort((a,b) => a.date.localeCompare(b.date))
+  if (previous.length && past.length) previous[0] = { ...previous[0], history }
+  const dates = previous.length ? previous : [{ start, history }]
+  const ready = firstAvailableDays(dates, start, roster.members.map(m => m.name))
+  const plan = handoverPlan({
+    name: roster.name || '班级清洁', members: roster.members, start, rules, restDays, ready,
+    records: [...history, ...records.filter(line => line.date >= start)],
+    history: previous.length ? [] : history
+  })
+  const next = [...previous, plan]
+  if (!validCleaningPlans(next)) throw new Error('排班校验失败，请核对姓名、日期和交接安排')
+  return next
+}
+
+export function reviewChanges(plans, records, start) {
+  const changes = []
+  for (const line of records) {
+    if (line.date < start) continue
+    const plan = cleaningPlanOn(plans, line.date)
+    const sections = cleaningSections(plans, line.date)
+    const matched = sections.filter(s => !line.time ||
+      plan.rules.some(rule => sectionInfo(rule).id === s.roster.id && rule.time === line.time))
+    const names = matched.flatMap(s => s.lines.filter(l => l.name === line.job).flatMap(l => l.names))
+    const removed = line.names.filter(n => !names.includes(n))
+    if (removed.length) changes.push({ ...line, removed, assigned: names })
+  }
+  return changes
+}
+
 export function validCleaningPlans(plans) {
   if (!Array.isArray(plans)) return false
   const valid = plans.every((p, i) => {
     if (!p || !isDateString(p.start) || (i && plans[i - 1].start >= p.start) || typeof p.name !== 'string') return false
     if (![p.male, p.female].every(group => Array.isArray(group) && group.every(name => typeof name === 'string' && name.length > 0 && name === name.trim()))) return false
+    if (p.history !== undefined && (i !== 0 || !validHistory(p.history, p.start) ||
+      p.history.some((line, j) => j && p.history[j - 1].date > line.date))) return false
     const names = [...p.male, ...p.female]
     layouts.delete(p)
     const unique = new Set(names)
     if (unique.size !== names.length) return false
     const rules = p.rules === undefined ? defaultRules : p.rules
     try { checkRules(rules) } catch { return false }
+    if (p.weeks !== undefined) return Boolean(p.rules) && validHandover(p)
+    if (p.unknown !== undefined || p.restDays !== undefined) return false
     const demand = weeklyDemand(rules)
     if (demand.any === demand.total) {
       return unique.size >= demand.total && Array.isArray(p.order) && p.order.length === names.length &&
@@ -212,8 +275,8 @@ export function validCleaningPlans(plans) {
   // A backup may contain valid weeks that conflict at a handover. Check only
   // the dates actually in force, including changes less than a week apart.
   return plans.every((plan, i) => {
-    if (i === 0) return true
-    const available = firstAvailableDays(plans, plan.start, [...plan.male, ...plan.female])
+    if ((i === 0 && !plan.history?.length) || plan.restDays === 0) return true
+    const available = firstAvailableDays(plans, plan.start, planMembers(plan).map(m => m.name))
     for (let day = 0; day < 6; day++) {
       const date = dateAdd(plan.start, day)
       if (!date || (plans[i + 1] && date >= plans[i + 1].start)) break
@@ -249,7 +312,8 @@ function layoutOf(plan) {
 // direct access to any date without replaying past days or storing future rows.
 export function cleaningSections(plans, date) {
   const plan = cleaningPlanOn(plans, date)
-  if (!plan) return []
+  if (!plan) return historySections(plans?.[0]?.history, date)
+  if (plan.weeks) return handoverSections(plan, date)
   const elapsed = (Date.parse(date) - Date.parse(plan.start)) / 86400000
   const week = Math.floor(elapsed / 7)
   const day = elapsed % 7

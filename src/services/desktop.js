@@ -76,6 +76,23 @@ export async function initDesktopBridge(onUri, startupUri = '') {
   return () => { unlistenDeepLink(); unlistenSingleInstance() }
 }
 
+// A hidden WebView can report document.visibilityState === 'visible'.
+// Subscribe before checking native state so a tray restore cannot be lost.
+export async function waitForMainWindow(signal) {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  if (signal.aborted) return
+  let finish
+  const shown = new Promise(resolve => { finish = resolve })
+  const unlisten = await listen('cytime:main-shown', finish)
+  try {
+    signal.addEventListener('abort', finish, { once: true })
+    if (!signal.aborted && !await getCurrentWindow().isVisible()) await shown
+  } finally {
+    signal.removeEventListener('abort', finish)
+    unlisten()
+  }
+}
+
 export function prepareDesktopUri(uri, fallbackMode = null) {
   return invoke('desktop_prepare_uri', { uri, fallbackMode })
 }

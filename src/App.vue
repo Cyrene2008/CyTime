@@ -10,7 +10,8 @@ import { useQuotesStore } from './stores/quotes'
 import { dayProgress, formatDuration } from './utils/time'
 import { parseCountdownTarget } from './utils/time'
 import { FILING_NAME, FILING_URL } from './config/branding'
-import { desktopWindowAction, getDesktopStartupArgs, initDesktopBridge, isDesktop, openHomeworkManageWindow, prepareDesktopUri, probeDesktop, setDesktopUriRegistration, setDesktopWindowMode } from './services/desktop'
+import { waitForLaunchFrames } from './services/launchFrames'
+import { waitForMainWindow, desktopWindowAction, getDesktopStartupArgs, initDesktopBridge, isDesktop, openHomeworkManageWindow, prepareDesktopUri, probeDesktop, setDesktopUriRegistration, setDesktopWindowMode } from './services/desktop'
 import { homeworkManageOpen } from './composables/useHomeworkManage'
 import { installPopupFit } from './services/popupFit'
 import { dialogActivityKey } from './composables/useDialogActivity'
@@ -82,6 +83,7 @@ const swarm = useSwarmEffects(router, {
   allowsSurface: currentSurfaceAllows
 })
 const swarmLayout = computed(() => bootCurtain.value || swarm.active.value)
+provide('cytimeDrawing', swarmLayout)
 const currentSecond = computed(() => Math.floor(timeStore.now / 1000))
 const currentDate = computed(() => new Date(currentSecond.value * 1000))
 const currentDay = computed(() => localDateStr(currentDate.value))
@@ -400,15 +402,6 @@ function applyDesktopMode(mode) {
   window.__cytimeMiniMode = desktopMini.value
 }
 
-function waitForDesktopLayout(signal) {
-  if (signal.aborted) return Promise.resolve()
-  return new Promise(resolve => {
-    const finish = () => { window.clearTimeout(timer); signal.removeEventListener('abort', finish); resolve() }
-    const timer = window.setTimeout(finish, 5000)
-    signal.addEventListener('abort', finish, { once: true })
-  })
-}
-
 async function launchDesktop({ prepare, reveal = true, cold = false }) {
   launchController?.abort()
   const controller = new AbortController()
@@ -424,16 +417,15 @@ async function launchDesktop({ prepare, reveal = true, cold = false }) {
   try {
     const launch = await preparing
     if (!valid()) return
-    await waitForDesktopLayout(signal)
-    if (!valid()) return
     if (reveal) await desktopWindowAction('show')
-    if (!valid()) return
-    if (reveal) showControlsHandler?.()
+    else await waitForMainWindow(signal)
+    if (!valid() || !await waitForLaunchFrames(signal)) return
+    showControlsHandler?.()
     await settleScene()
     if (!valid()) return
     launchSettling.value = false
     await nextTick()
-    if (reveal && (cold || launch?.replay)) await swarm.replay({ sounds: launch?.sounds, volume: launch?.volume, valid: () => valid() && !overlayOpen.value })
+    if (cold || launch?.replay) await swarm.replay({ signal, retry: cold, sounds: launch?.sounds, volume: launch?.volume, valid: () => valid() && !overlayOpen.value })
   } catch {
     if (reveal && valid()) await desktopWindowAction('show').catch(() => {})
   } finally {
@@ -693,7 +685,8 @@ async function initializeDesktopWindow() {  // Dedicated homework window must no
   if (coldUri) handleDesktopUri(coldUri, mode)
   else void launchDesktop({ cold: true, reveal: !desktopAutoStart.value, prepare: async () => {
     applyDesktopMode(mode)
-    await setDesktopWindowMode(mode, false)
+    try { await setDesktopWindowMode(mode, false) }
+    catch { applyDesktopMode('normal') }
   } })
   void setDesktopUriRegistration(settingsStore.settings.uriRegistration).catch(() => {})
   const stop = await initDesktopBridge(handleDesktopUri, coldUri).catch(() => null)
@@ -913,7 +906,7 @@ onUnmounted(() => {
       <HomeworkPanel manage-float @close="homeworkManageOpen = false" />
     </div>
     </div>
-    <div v-if="bootCurtain" class="cytime-launch-cover" role="status" aria-label="正在准备昔时"><img src="/icon-192.png" alt="" width="68" height="68" /></div>
+    <div v-if="bootCurtain" data-swarm-ignore class="cytime-launch-cover" role="status" aria-label="正在准备昔时"><img src="/icon-192.png" alt="" width="68" height="68" /></div>
   </div>
 </template>
 

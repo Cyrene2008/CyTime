@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import CleaningSettingsPanel from './CleaningSettingsPanel.vue'
 import { useContentStore } from '../stores/content'
 import { localDateStr, dateAdd, isDateString, countOccurrences, occurrenceIndex, createOccurrenceResolver, nextRosterDate, resolveRosterDay, rosterApplies, dutyStats } from '../services/duty'
-import { parseRosterFile, serializeRosterFile } from '../utils/dutyRoster'
+import { serializeRosterFile } from '../utils/dutyRoster'
 import { chooseAndSaveFile } from '../services/desktop'
 import { serializeDutyPreview, serializeDutyStats } from '../services/dutyExport'
 import { fileNamePart } from '../utils/csv'
@@ -16,7 +16,6 @@ const membersById = computed(() => new Map(duty.value.members.map(member => [mem
 
 const tabs = [
   { value: 'members', label: '成员名单' },
-  { value: 'cleaning', label: '清洁排班' },
   { value: 'rosters', label: '名单与任务' },
   { value: 'preview', label: '排班与单日调整' },
   { value: 'stats', label: '次数统计' }
@@ -48,7 +47,7 @@ function choreSummary(chores) {
 // ---- 成员名单
 const memberForm = reactive({ name: '', enName: '', gender: '' })
 const memberMessage = ref('')
-const rosterFileInput = ref(null)
+const cleaning = ref(null)
 
 function addMember() {
   const name = memberForm.name.trim()
@@ -62,21 +61,6 @@ function addMember() {
 function cycleGender(member) {
   const next = member.gender === '' ? 'male' : member.gender === 'male' ? 'female' : ''
   contentStore.updateMember(member, { gender: next })
-}
-async function importRosterFile(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
-  const before = duty.value.members.length
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    const result = await parseRosterFile(file.name, bytes)
-    contentStore.importMembers(result.members)
-    const added = duty.value.members.length - before
-    memberMessage.value = `已导入 ${added} 人，现有 ${duty.value.members.length} 人`
-  } catch (error) {
-    memberMessage.value = `导入失败：${error?.message || error}`
-  }
-  event.target.value = ''
 }
 function downloadText(filename, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }))
@@ -350,16 +334,19 @@ async function exportStats() {
     <button v-for="item in tabs" :key="item.value" type="button" :class="{ active: tab === item.value }" @click="tab = item.value">{{ item.label }}</button>
   </div>
 
+  <CleaningSettingsPanel ref="cleaning" :tab="tab" @navigate="tab = $event" />
+
   <section v-if="tab === 'members'" class="setting-card">
     <div class="card-toolbar">
       <div><h3>导入与导出</h3><p>支持 CSV、JSON 和 Excel 名单。</p></div>
-      <div class="inline-form">
-        <button type="button" class="subtle-button" @click="rosterFileInput?.click()"><FluentIcon icon="arrow-upload-20-regular" :width="14" /> 导入文件</button>
-        <input ref="rosterFileInput" type="file" accept=".csv,.json,.xlsx,.xls" hidden @change="importRosterFile" />
+      <div class="inline-form duty-import-actions">
+        <button type="button" class="subtle-button" @click="cleaning?.openRoster()"><FluentIcon icon="arrow-upload-20-regular" :width="14" /> 导入名单</button>
+        <button type="button" class="subtle-button" @click="cleaning?.openTable()"><FluentIcon icon="arrow-upload-20-regular" :width="14" /> 导入已有排班</button>
         <button type="button" class="subtle-button" @click="exportRoster('csv')"><FluentIcon icon="arrow-download-20-regular" :width="14" /> 导出 CSV</button>
         <button type="button" class="subtle-button" @click="exportRoster('json')"><FluentIcon icon="arrow-download-20-regular" :width="14" /> 导出 JSON</button>
       </div>
     </div>
+    <small class="duty-hint">未导入名单时，默认排班表中每位参与者至少出现过一次，系统会从中提取成员。</small>
     <small v-if="memberMessage" class="inline-status">{{ memberMessage }}</small>
     <div class="card-toolbar duty-card-gap">
       <div><h3>成员名单</h3><p>共 {{ duty.members.length }} 人，可修改姓名与性别。</p></div>
@@ -384,8 +371,6 @@ async function exportStats() {
       <p v-if="!duty.members.length" class="empty-inline">还没有成员，请导入名单文件或手动添加。</p>
     </div>
   </section>
-
-  <CleaningSettingsPanel v-else-if="tab === 'cleaning'" />
 
   <section v-else-if="tab === 'rosters'" class="setting-card">
     <div class="card-toolbar">
@@ -601,5 +586,6 @@ async function exportStats() {
 
 <style scoped>
 .duty-tabs { overflow-x: auto; }
+.duty-import-actions { flex-wrap: wrap; }
 .duty-tabs > button { flex: 0 0 auto; white-space: nowrap; }
 </style>

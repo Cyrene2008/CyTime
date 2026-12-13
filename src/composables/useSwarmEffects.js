@@ -1,6 +1,7 @@
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { watchLaunchPlayback, waitForLaunchFrames } from '../services/launchFrames.js'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
-export const swarmMotionQuery = '(pointer: fine) and (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none)'
+export const swarmMotionQuery = '(prefers-reduced-motion: no-preference) and (forced-colors: none)'
 // 重建动画按自己的节奏播完再淡出，不再固定 5.5 秒硬切；
 // 这个时长只当看门狗，防止引擎卡住把页面永久盖住。
 const SWARM_WATCHDOG_MS = 30000
@@ -16,15 +17,22 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
   let pending
   let connecting = Promise.resolve()
   let limitTimer
-  let lastPointerType
+  let stopLaunchWatch
+  const resumeLaunch = shallowRef(null)
+  let fullReplay = false
   let routeClick
 
   function clearRun() {
+    stopLaunchWatch?.()
+    stopLaunchWatch = undefined
+    fullReplay = false
     active.value = false
     window.clearTimeout(limitTimer)
   }
 
   function interrupt() {
+    resumeLaunch.value?.controller.abort()
+    resumeLaunch.value = null
     if (pending) pending.meta.swarmCursors = false
     if (!active.value) return
     clearRun()
@@ -38,16 +46,15 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
     core?.stop(true)
   }
 
-  function onPointerDown(event) {
-    lastPointerType = event.pointerType
-    if (lastPointerType && lastPointerType !== 'mouse') interrupt()
+  function onResize() {
+    // Native maximize and DPI changes can arrive after show(). Full replays
+    // remeasure themselves. A captured, viewport-only route must yield.
+    if (active.value && !fullReplay) interrupt()
   }
 
   function onClick(event) {
-    // Keyboard and accessibility tools can activate a link without a pointer press.
-    const pointerType = event.pointerType || (event.detail > 0 ? lastPointerType : undefined)
-    if ((pointerType && pointerType !== 'mouse') || event.sourceCapabilities?.firesTouchEvents
-      || event.button !== 0 || event.defaultPrevented
+    // Use the synthesized click for touch and pen too. A swipe has no click.
+    if (event.button !== 0 || event.defaultPrevented
       || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     const link = event.target.closest?.('.app-shell a[href]')
     if (!link || link.hasAttribute('download') || (link.target && link.target.toLowerCase() !== '_self')) return
@@ -67,8 +74,20 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
     supported.value = preference?.matches === true
   }
 
-  function onVisibility() {
-    if (document.hidden) interrupt()
+  async function onVisibility() {
+    if (document.hidden) {
+      const retry = fullReplay && active.value && fullReplay.retry ? fullReplay : null
+      interrupt()
+      if (retry) resumeLaunch.value = { controller: new AbortController(), options: retry }
+    } else if (resumeLaunch.value) {
+      const request = resumeLaunch.value
+      if (!await waitForLaunchFrames(request.controller.signal)) return
+      try {
+        await replay({ ...request.options, retry: false })
+      } finally {
+        if (resumeLaunch.value === request) resumeLaunch.value = null
+      }
+    }
   }
 
   function canPlay() {
@@ -79,16 +98,18 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
     core?.setPageEnabled(allowsSurface() && !suspended())
   }
 
-  async function replay({ sounds, volume, valid = () => true } = {}) {
+  async function replay({ sounds, volume, valid = () => true, retry = false, signal } = {}) {
     await connecting
+    if (signal && document.hidden && !await waitForLaunchFrames(signal)) return
     if (!core || !valid() || !canPlay() || !allowsSurface()) return false
     interrupt()
     const instance = core
     instance.setPageEnabled(true)
     // Startup and explicit URI replay rebuild the full scene.
     setChromePersistent(false)
+    fullReplay = { sounds, volume, valid, retry, signal }
     active.value = true
-    limitTimer = window.setTimeout(forceReveal, SWARM_WATCHDOG_MS)
+    stopLaunchWatch = watchLaunchPlayback(forceReveal)
     instance.replay({ sound: sounds ?? sound(), volume }).catch(() => {
       if (instance === core) interrupt()
     })
@@ -139,6 +160,7 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
     overlays.observe(document.documentElement, { childList: true })
     releaseNavigation = () => { before(); after(); onError(); overlays.disconnect() }
     const instance = createSwarmCursors({
+      preload: true,
       button: false,
       auto: false,
       autoOnRoute: true,
@@ -210,21 +232,21 @@ export function useSwarmEffects(router, { enabled, sound, hideWorkers, setChrome
   onMounted(() => {
     preference = window.matchMedia(swarmMotionQuery)
     preference.addEventListener('change', updateSupport)
-    window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('click', onClick, true)
     window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('resize', interrupt)
+    window.addEventListener('resize', onResize)
     document.addEventListener('visibilitychange', onVisibility)
     updateSupport()
   })
   onBeforeUnmount(() => {
     supported.value = false
     preference?.removeEventListener('change', updateSupport)
-    window.removeEventListener('pointerdown', onPointerDown, true)
     window.removeEventListener('click', onClick, true)
     window.removeEventListener('keydown', onKeyDown, true)
-    window.removeEventListener('resize', interrupt)
+    window.removeEventListener('resize', onResize)
     document.removeEventListener('visibilitychange', onVisibility)
   })
-  return { active, replay, interrupt }
+  // Keep the automatic pure-mode prompt queued while the first draw waits
+  // for visibility. Opening that prompt would invalidate the retry itself.
+  return { active: computed(() => active.value || Boolean(resumeLaunch.value)), replay, interrupt }
 }
