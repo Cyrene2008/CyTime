@@ -4,12 +4,49 @@ import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
+import { sentryVitePlugin } from '@sentry/vite-plugin'
 import { parseJsonc } from './api/data/jsonc.js'
+import { resolveBuildTarget, resolveSentryDist, resolveSentryRelease } from './src/utils/sentryPolicy.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 const buildId = (() => {
   try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return '' }
 })()
+const sentryTarget = resolveBuildTarget(process.env)
+const sentryRelease = resolveSentryRelease(pkg.version)
+const sentryDist = resolveSentryDist({ buildHash: buildId || 'dev', target: sentryTarget })
+const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN || ''
+const sentryOrg = process.env.SENTRY_ORG || ''
+const sentryProject = process.env.SENTRY_PROJECT || ''
+const sentryUpload = Boolean(sentryAuthToken && sentryOrg && sentryProject)
+if (sentryAuthToken && !sentryUpload) {
+  console.warn('[sentry] SENTRY_AUTH_TOKEN 已设置，但缺少 SENTRY_ORG 或 SENTRY_PROJECT，跳过 Source Map 上传')
+}
+const sentryPlugins = sentryUpload
+  ? [sentryVitePlugin({
+      org: sentryOrg,
+      project: sentryProject,
+      authToken: sentryAuthToken,
+      telemetry: false,
+      sourcemaps: { upload: true, delete: true },
+      release: {
+        name: sentryRelease,
+        dist: sentryDist,
+        inject: false,
+        create: true,
+        finalize: true,
+        setCommits: false,
+        deploy: false
+      },
+      bundleSizeOptimizations: {
+        excludeDebugStatements: true,
+        excludeReplayCanvas: true,
+        excludeReplayIframe: true,
+        excludeReplayShadowDom: true,
+        excludeReplayWorker: true
+      }
+    })]
+  : []
 
 function jsoncPlugin() {
   const suffix = '.jsonc'
@@ -30,7 +67,12 @@ function jsoncPlugin() {
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
-    __BUILD_ID__: JSON.stringify(buildId)
+    __BUILD_ID__: JSON.stringify(buildId),
+    __SENTRY_RELEASE__: JSON.stringify(sentryRelease),
+    __SENTRY_DIST__: JSON.stringify(sentryDist)
+  },
+  build: {
+    sourcemap: sentryUpload ? 'hidden' : false
   },
   server: {
     proxy: {
@@ -46,6 +88,7 @@ export default defineConfig({
   plugins: [
     jsoncPlugin(),
     vue(),
+    ...sentryPlugins,
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null,
@@ -67,6 +110,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        sourcemap: false,
         cacheId: `cytime-${pkg.version}-${buildId || 'dev'}`,
         cleanupOutdatedCaches: true,
         navigateFallbackDenylist: [/^\/api(?:[/?]|$)/],

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { persistDesktopValue } from '../services/desktop'
 import { createBatchedPersist, flushPendingPersistence } from '../services/persistence'
 import { createTimerLap, normalizeTimerLaps } from '../services/timerLaps'
+import { reportError } from '../utils/errorReporting.js'
 
 const STORAGE_KEY = 'cytime.time-state.v1'
 
@@ -28,7 +29,7 @@ export const useTimeStore = defineStore('time', () => {
   const persist = createBatchedPersist(() => {
     const value = { countdowns: countdowns.value, timers: timers.value }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
-    persistDesktopValue(STORAGE_KEY, value).catch(() => {})
+    persistDesktopValue(STORAGE_KEY, value).catch(error => reportError(error, { tags: { source: 'storage_save', store: 'time' } }))
   })
 
   function hydrate() {
