@@ -7,6 +7,7 @@ import { validCleaningPlans } from '../services/cleaning'
 import { sortMembersPinyin } from '../utils/dutyRoster'
 import { countNewScheduleLessons, mergeSchedule, normalizeScheduleLesson } from '../services/schedule'
 import { normalizeImportantDay, normalizeImportantDays } from '../services/importantDays'
+import { reportError, setSensitiveValueProvider } from '../utils/errorReporting.js'
 import quoteData from '../data/quotes.jsonc'
 
 const STORAGE_KEY = 'cytime.content.v1'
@@ -119,10 +120,21 @@ const id = prefix => `${prefix}-${Date.now()}-${Math.random().toString(36).slice
 
 export const useContentStore = defineStore('content', () => {
   const content = reactive(readContent())
+  setSensitiveValueProvider(() => {
+    const values = []
+    for (const member of content.duty?.members || []) {
+      if (member?.name) values.push(String(member.name))
+      if (member?.enName) values.push(String(member.enName))
+    }
+    for (const lesson of content.schedule || []) {
+      if (lesson?.teacher) values.push(String(lesson.teacher))
+    }
+    return values
+  })
 
   const persist = createBatchedPersist(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(content))
-    persistDesktopValue(STORAGE_KEY, content).catch(() => {})
+    persistDesktopValue(STORAGE_KEY, content).catch(error => reportError(error, { tags: { source: 'storage_save', store: 'content' } }))
   })
   function addImportantDay(draft) {
     const day = normalizeImportantDay(draft)

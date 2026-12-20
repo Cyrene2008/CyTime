@@ -4,6 +4,7 @@ import { persistDesktopValue } from '../services/desktop.js'
 import { createBatchedPersist } from '../services/persistence.js'
 import { defaultQuoteApiEndpoint, migrateQuoteSettings, normalizeQuoteEndpoint, quoteApiRevision } from '../services/quoteEndpoints.js'
 import { normalizeSwarmPages } from '../services/swarmScope.js'
+import { reportError } from '../utils/errorReporting.js'
 
 const STORAGE_KEY = 'cytime.settings.v2'
 
@@ -106,7 +107,8 @@ export const defaultSettings = {
   ccicEnabled: true,
   ccicPort: 0,
   ccicTransport: 'ws',
-  ccicHomeworkNotify: true
+  ccicHomeworkNotify: true,
+  diagnosticsEnabled: true
 }
 
 const cloneSettings = value => JSON.parse(JSON.stringify(value))
@@ -124,6 +126,7 @@ function readStoredSettings() {
     if (merged.swarmScope !== 'selected') merged.swarmScope = 'global'
     merged.swarmPages = normalizeSwarmPages(merged.swarmPages)
     if (typeof merged.swarmDisablePure !== 'boolean') merged.swarmDisablePure = base.swarmDisablePure
+    if (typeof merged.diagnosticsEnabled !== 'boolean') merged.diagnosticsEnabled = base.diagnosticsEnabled
     if (merged.startupMode === 'clock') merged.startupMode = 'time'
     if (!['time', 'countdown', 'timer'].includes(merged.startupMode)) merged.startupMode = 'time'
     if (!['auto', 'desktop', 'classroom'].includes(merged.displayLayout)) merged.displayLayout = 'auto'
@@ -217,7 +220,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const persist = createBatchedPersist(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-    persistDesktopValue(STORAGE_KEY, settings).catch(() => {})
+    persistDesktopValue(STORAGE_KEY, settings).catch(error => reportError(error, { tags: { source: 'storage_save', store: 'settings' } }))
   })
 
   function update(patch) {

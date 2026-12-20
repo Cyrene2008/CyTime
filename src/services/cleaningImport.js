@@ -1,5 +1,6 @@
 import { parseCleaningTable } from './cleaningTable.js'
 import { parseRosterFile, workbookFile } from '../utils/dutyRoster.js'
+import { reportError } from '../utils/errorReporting.js'
 
 export async function readCleaningRoster(file, signal, selection = {}) {
   const readHere = async () => {
@@ -21,7 +22,7 @@ export async function readCleaningRoster(file, signal, selection = {}) {
       signal.onabort = () => reject(signal.reason)
       worker.onmessage = ({ data }) => resolve(data)
       // Some embedded browsers block workers. Retry locally only if it could not run.
-      worker.onerror = event => { event.preventDefault(); resolve(null) }
+      worker.onerror = event => { event.preventDefault(); reportError(new Error(event.message || 'Cleaning roster worker failed'), { tags: { source: 'cleaning_worker' } }); resolve(null) }
       worker.postMessage({ file, selection })
     })
     if (!result) return readHere()
