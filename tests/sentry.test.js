@@ -20,6 +20,7 @@ import {
   shouldRefreshActiveUser
 } from '../src/utils/sentryPolicy.mjs'
 import { reportError, resetErrorReporting, setErrorSink } from '../src/utils/errorReporting.js'
+import { getTelemetryNoticeKind, markTelemetryNoticeSeen, TELEMETRY_NOTICE_KEY } from '../src/utils/telemetryNotice.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = file => fs.readFile(path.join(root, file), 'utf8')
@@ -145,6 +146,17 @@ test('Sentry redacts current roster and teacher names from event text', () => {
   assert.equal(redactSensitiveValues({ message: 'Li' }, ['Li']).message, 'Li')
 })
 
+test('telemetry notice distinguishes first launch, upgrade and already seen', () => {
+  const values = new Map()
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) }
+  assert.equal(getTelemetryNoticeKind({ hasExistingData: false, storage }), 'first-run')
+  assert.equal(getTelemetryNoticeKind({ hasExistingData: true, storage }), 'upgrade')
+  markTelemetryNoticeSeen(storage)
+  assert.equal(values.get(TELEMETRY_NOTICE_KEY), '1')
+  assert.equal(getTelemetryNoticeKind({ hasExistingData: true, storage }), null)
+  assert.equal(getTelemetryNoticeKind({ storage: { getItem() { throw new Error('blocked') } } }), 'first-run')
+})
+
 test('errorReporting forwards errors to the configured sink', () => {
   resetErrorReporting()
   const seen = []
@@ -157,8 +169,9 @@ test('errorReporting forwards errors to the configured sink', () => {
 })
 
 test('Sentry startup, settings, build and workflows are wired together', async () => {
-  const [main, settingsStore, settingsView, contentStore, viteConfig, buildWorkflow, deployWorkflow, sentryModule, cleaningImport] = await Promise.all([
+  const [main, app, settingsStore, settingsView, contentStore, viteConfig, buildWorkflow, deployWorkflow, sentryModule, cleaningImport] = await Promise.all([
     read('src/main.js'),
+    read('src/App.vue'),
     read('src/stores/settings.js'),
     read('src/views/SettingsView.vue'),
     read('src/stores/content.js'),
@@ -176,6 +189,14 @@ test('Sentry startup, settings, build and workflows are wired together', async (
   assert.match(main, /watch\(\(\) => settingsStore\.settings\.diagnosticsEnabled/)
   assert.match(settingsStore, /diagnosticsEnabled: true/)
   assert.match(settingsStore, /typeof merged\.diagnosticsEnabled !== 'boolean'/)
+  assert.match(settingsStore, /isFreshInstall/)
+  assert.match(settingsStore, /hasStored/)
+  assert.match(app, /getTelemetryNoticeKind/)
+  assert.match(app, /telemetry-notice-layer/)
+  assert.match(app, /dismissDiagnosticsNotice/)
+  assert.match(app, /disableDiagnosticsFromNotice/)
+  assert.match(app, /markTelemetryNoticeSeen\(\)/)
+  assert.match(app, /diagnosticsEnabled: false/)
   assert.match(settingsView, /activePane === 'diagnostics'/)
   assert.match(settingsView, /draft\.diagnosticsEnabled !== false/)
   assert.match(contentStore, /setSensitiveValueProvider/)
