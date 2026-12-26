@@ -1,3 +1,8 @@
+> [!NOTE]
+> `cyrene.hk` 正在办理备案、解析暂时关闭，很快就回来～ 这段时间请先用新地址：<https://time.昔涟.cn>
+>
+> `cyrene.hk` is temporarily offline while its ICP filing is in progress — we'll be back soon. Please use <https://time.昔涟.cn> in the meantime.
+
 # CyTime 昔时时钟
 
 > 昔光涟涟，时不我待。
