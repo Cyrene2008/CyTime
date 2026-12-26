@@ -1,7 +1,7 @@
 > [!NOTE]
-> `cyrene.hk` 正在办理备案、解析暂时关闭，很快就回来～ 这段时间请先用新地址：<https://time.昔涟.cn>
+> `昔涟.cn` 正在办理备案、解析暂时关闭，很快就回来～ 这段时间请先用新地址：<https://time.昔涟.cn>
 >
-> `cyrene.hk` is temporarily offline while its ICP filing is in progress — we'll be back soon. Please use <https://time.昔涟.cn> in the meantime.
+> `昔涟.cn` is temporarily offline while its ICP filing is in progress — we'll be back soon. Please use <https://time.昔涟.cn> in the meantime.
 
 # CyTime 昔时时钟
 
@@ -87,9 +87,9 @@ bun run tauri:build  # 打包 Windows 安装包（NSIS）
 
 | 顺序 | 服务 | 接口 |
 | --- | --- | --- |
-| 1 | 昔枢 · `api.cyrene.hk` | `/v1/quote` 随机语录；`/v1/quote/categories` 同时提供分类与计数，兼容查询 `/v1/quote/count` |
-| 2 | 昔言 · `quote.cyrene.hk` | `/api/v1/quote`，另提供 `/categories` 和 `/count` |
-| 3 | 昔时 · `time.cyrene.hk` | 随机语录、分类与数量的最终备用；数据来自 Cloudflare KV |
+| 1 | 昔枢 · `api.xn--8hvv1o.cn` | `/v1/quote` 随机语录；`/v1/quote/categories` 同时提供分类与计数，兼容查询 `/v1/quote/count` |
+| 2 | 昔言 · `quote.xn--8hvv1o.cn` | `/api/v1/quote`，另提供 `/categories` 和 `/count` |
+| 3 | 昔时 · `time.xn--8hvv1o.cn` | 随机语录、分类与数量的最终备用；数据来自 Cloudflare KV |
 
 昔时的 Cloudflare 接口只对已允许的 CyTime 页面来源和客户端标记开放，不允许通配跨域访问。需要从自定义预览域访问时，可通过 `CYTIME_QUOTE_EXTRA_ORIGINS` 显式添加精确来源。列出的浏览器来源和公开标记不能验证调用方身份。时间校准仍使用 `/api/v1/time`。
 
@@ -131,7 +131,7 @@ tests/                   # 持久化、备份、排班、网络、计时分段�
 
 ## 部署
 
-- 网页端走 Cloudflare Pages（Git 集成，生产分支 `Cyrene`），自定义域名 `time.cyrene.hk`
+- 网页端走 Cloudflare Pages（Git 集成，生产分支 `Cyrene`），自定义域名 `time.xn--8hvv1o.cn`
 - 昔枢与昔言独立部署；昔言源码与部署说明见 [Cyrene2008/CyQuote](https://github.com/Cyrene2008/CyQuote)
 - 桌面端用 GitHub Actions 发版：手动触发 `.github/workflows/build-release.yml`，跑网页与 Rust 测试，再构建 NSIS 安装包，最后创建或更新 Release
 - 昔时的 KV 绑定需要在 Cloudflare Pages 项目中配置一次；数据更新用 `bun run quotes:upload`，不需要改代码
