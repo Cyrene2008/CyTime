@@ -7,10 +7,20 @@ const QUOTE_TIMEOUT_MS = 4500
 const bundledCategories = new Set(quoteApiEndpoints.flatMap(item => item.categories))
 const discoveredCatalogs = new Map()
 
-function fetchQuoteEndpoint(endpoint, suffix, signal, timeoutMs = QUOTE_TIMEOUT_MS) {
-  const options = { timeoutMs }
-  if (endpoint.id === 'xishi') options.headers = cyTimeClientHeader
-  return fetchJson(`https://${endpoint.host}${endpoint.path}${suffix}`, signal, options)
+async function fetchQuoteEndpoint(endpoint, suffix, signal, timeoutMs = QUOTE_TIMEOUT_MS) {
+  const hosts = endpoint.hosts?.length ? endpoint.hosts : [endpoint.host]
+  let lastError
+  for (const host of hosts) {
+    const options = { timeoutMs }
+    if (endpoint.id === 'xishi') options.headers = cyTimeClientHeader
+    try {
+      return await fetchJson(`https://${host}${endpoint.path}${suffix}`, signal, options)
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error
+      lastError = error
+    }
+  }
+  throw lastError || new Error('语录服务暂不可用')
 }
 
 async function fetchQuoteApi(preferred, signal, route, parse) {
