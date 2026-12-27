@@ -1,5 +1,5 @@
 import { dateAdd, isDateString, localDateStr, parseDate, weekdayIndex } from '../utils/dutyDate.js'
-import { nextCleaningDate, cleaningSections } from './cleaning.js'
+import { createCleaningCalendar } from './cleaningCalendar.js'
 
 export { dateAdd, isDateString, localDateStr, weekdayIndex }
 
@@ -166,12 +166,9 @@ export function setStartupRotationPolicy(duty, enabled, date = localDateStr()) {
   }
 }
 
-function activeCleaning(duty) {
-  return duty.cleaningEnabled === false ? [] : duty.cleaningPlans
-}
-
 export function applicableDate(duty, dateStr, today = localDateStr()) {
-  return cleaningSections(activeCleaning(duty), dateStr).length > 0 || (duty.rosters || []).some(roster => rosterApplies(duty, roster, dateStr, today))
+  return (duty.cleaningEnabled !== false && createCleaningCalendar(duty, today).day(dateStr).lines.length > 0) ||
+    (duty.rosters || []).some(roster => rosterApplies(duty, roster, dateStr, today))
 }
 
 export function nextRosterDate(duty, roster, from, direction, today = localDateStr()) {
@@ -191,9 +188,9 @@ export function nextRosterDate(duty, roster, from, direction, today = localDateS
   return null
 }
 
-export function nextDutyDate(duty, from, direction, today = localDateStr()) {
+export function nextDutyDate(duty, from, direction, today = localDateStr(), calendar = createCleaningCalendar(duty, today)) {
   const dates = (duty.rosters || []).map(roster => nextRosterDate(duty, roster, from, direction, today)).filter(Boolean)
-  const cleaning = nextCleaningDate(activeCleaning(duty), from, direction)
+  const cleaning = calendar.roster.enabled && calendar.next(from, direction)
   if (cleaning) dates.push(cleaning)
   dates.sort()
   return (direction < 0 ? dates.at(-1) : dates[0]) || null
@@ -247,11 +244,15 @@ export function resolveRosterDay(duty, roster, dateStr, today = localDateStr(), 
   return { occurrence, lines }
 }
 
-export function resolveDay(duty, dateStr, today = localDateStr()) {
+export function resolveDay(duty, dateStr, today = localDateStr(), calendar = createCleaningCalendar(duty, today)) {
   const sections = (duty.rosters || [])
     .filter(roster => rosterApplies(duty, roster, dateStr, today))
     .map(roster => ({ roster, ...resolveRosterDay(duty, roster, dateStr, today) }))
-  return [...cleaningSections(activeCleaning(duty), dateStr), ...sections]
+  if (calendar.roster.enabled) {
+    const row = calendar.day(dateStr)
+    if (row.lines.length) sections.unshift({ roster: calendar.roster, ...row })
+  }
+  return sections
 }
 
 export function dutyStats(duty, roster, from, to = localDateStr()) {

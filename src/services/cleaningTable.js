@@ -105,9 +105,13 @@ export function readTableRows(rows, sheet = '') {
       blocks = starts.map((d, idx) => {
         const cols = used.filter(j => j >= (idx ? d : 0) && j < (starts[idx + 1] ?? row.length) && (!dateCols.includes(j) || (!starts.includes(j) && fields[j] === '时间')))
         const job = cols.find(j => jobs.test(fields[j]))
-        const time = cols.find(j => timeHeaders.test(fields[j]))
+        // Old exports used 名单 as a shift. New exports have a separate 时段.
+        // A lone 名单 alongside a task is a list of people, never a roster label.
+        const rosterColumn = cols.some(j => fields[j] !== '名单' && people.test(fields[j]))
+          ? cols.find(j => fields[j] === '名单') : undefined
+        const time = cols.find(j => fields[j] !== '名单' && timeHeaders.test(fields[j])) ?? rosterColumn
         const gender = cols.find(j => /^(?:性别|gender|sex)$/.test(fields[j]))
-        const cells = cols.filter(j => j !== job && j !== time && !ignored.test(fields[j]))
+        const cells = cols.filter(j => j !== job && j !== time && j !== rosterColumn && !ignored.test(fields[j]))
         const named = cells.filter(j => people.test(fields[j]))
         const prior = rows[i - 1] || []
         const prefix = text(row[d]).replace(/日期$/, '')

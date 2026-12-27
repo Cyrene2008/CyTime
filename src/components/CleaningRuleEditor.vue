@@ -49,15 +49,15 @@ function apply() {
       <p v-if="textError" class="field-error" role="alert">{{ textError }}</p>
       <p v-else-if="recognized && recognized === text.trim()" class="duty-hint" role="status">已识别 {{ recognizedCount }} 个班次，请核对下方表单。</p>
     </details>
-    <fieldset v-for="(rule, i) in draft" :key="i">
-      <legend>班次 {{ i + 1 }}</legend>
+    <div class="duty-field" v-for="(rule, i) in draft" :key="i">
+      <span>班次 {{ i + 1 }}</span>
       <div class="inline-form rule-row">
         <input v-model="rule.title" aria-label="班次名称" placeholder="班次名称（选填）" />
         <FluentSelect v-model="rule.time" aria-label="时段" :options="timeOptions" />
         <button type="button" class="subtle-button" @click="draft.splice(i, 1)">移除班次</button>
       </div>
       <div class="category-chips duty-chip-row rule-days" role="group" aria-label="适用星期">
-        <button type="button" v-for="d in weekOrder" :key="d" class="category-chip" :class="{active:rule.days.includes(d)}" :aria-pressed="rule.days.includes(d)" @click="toggleDay(rule, d)">周{{ dayNames[d] }}</button>
+        <button type="button" v-for="d in weekOrder" :key="d" class="category-chip" :class="{active:rule.days.includes(d)}" :aria-pressed="rule.days.includes(d)" @click="toggleDay(rule, d)">{{ dayNames[d] }}</button>
       </div>
       <div v-for="(role, j) in rule.jobs" :key="j" class="inline-form job-row duty-chore-actions">
         <input v-model="role.name" aria-label="岗位名称" placeholder="岗位名称" />
@@ -66,7 +66,7 @@ function apply() {
         <button type="button" class="icon-text-button icon-only" aria-label="移除岗位" @click="rule.jobs.splice(j, 1)"><FluentIcon icon="delete-20-regular" :width="14" /></button>
       </div>
       <button type="button" class="subtle-button" @click="rule.jobs.push(job())"><FluentIcon icon="add-20-regular" :width="14" /> 添加岗位</button>
-    </fieldset>
+    </div>
     <div class="inline-form rule-row">
       <button type="button" class="subtle-button" @click="draft.push({title:'', time:'下午', days:[], jobs:[job()]})"><FluentIcon icon="add-20-regular" :width="14" /> 添加班次</button>
       <button type="button" class="subtle-button" @click="draft = copy(defaultRules); text = ''; recognized = ''; error = ''; textError = ''">载入默认模板</button>
@@ -76,9 +76,8 @@ function apply() {
   </div>
 </template>
 <style scoped>
-.rule-editor, fieldset { display:grid; gap:9px; min-width:0; }
-fieldset { margin:0; border:1px solid var(--border-subtle); border-radius:6px; padding:8px; }
-legend, summary { color:var(--text-primary); font-weight:600; }
+.rule-editor { display:grid; gap:9px; min-width:0; }
+summary { color:var(--text-primary); font-weight:600; }
 summary { cursor:pointer; }
 .rule-row, .job-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
 .rule-editor textarea { font:inherit; padding:5px; color:var(--text-primary); background:var(--bg-card-solid); border:1px solid var(--border-strong); border-radius:5px; min-width:0; }
@@ -87,9 +86,9 @@ summary { cursor:pointer; }
 .rule-editor textarea { width:100%; box-sizing:border-box; resize:vertical; }
 .rule-row :deep(.fluent-select-wrapper) { width: 104px; min-width: 0; }
 .rule-row :deep(.fluent-select) { width: 100%; min-width: 0; }
-.rule-editor, fieldset { grid-template-columns: minmax(0, 1fr); }
+.rule-editor { grid-template-columns: minmax(0, 1fr); }
 .rule-editor .inline-form { min-width: 0; }
-.rule-editor summary, legend { font-size: 12px; }
+.rule-editor summary { font-size: 12px; }
 .rule-days { gap:4px; margin-top:0; flex-wrap:wrap; }
 .rule-editor :is(button, input, select, textarea, summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .rule-editor details p { margin-block:6px; }

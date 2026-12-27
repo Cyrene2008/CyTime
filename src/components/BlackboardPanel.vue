@@ -1,5 +1,7 @@
 <script setup>
-import { computed, inject, nextTick, onUnmounted, ref } from 'vue'
+import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue'
+import CleaningDecision from './CleaningDecision.vue'
+import { cleaningId, createCleaningCalendar, formatDutyDate, togglePerson, updateDay } from '../services/cleaningCalendar'
 import { useTimeStore } from '../stores/time'
 import { useSettingsStore } from '../stores/settings'
 import { useContentStore } from '../stores/content'
@@ -19,29 +21,25 @@ const pinnedDate = ref(null)
 const displayDate = computed(() => pinnedDate.value || realToday.value)
 const atToday = computed(() => !pinnedDate.value || pinnedDate.value === realToday.value)
 
-const sections = computed(() => resolveDay(duty.value, displayDate.value))
+const calendar = computed(() => createCleaningCalendar(duty.value, realToday.value))
+const sections = computed(() => resolveDay(duty.value, displayDate.value, realToday.value, calendar.value))
 const hasRoster = computed(() => duty.value.rosters.some(r => r.enabled !== false) || (duty.value.cleaningEnabled !== false && Boolean(duty.value.cleaningPlans?.length)))
-const hasPrev = computed(() => Boolean(nextDutyDate(duty.value, displayDate.value, -1)))
-const hasNext = computed(() => Boolean(nextDutyDate(duty.value, displayDate.value, 1)))
+const hasPrev = computed(() => Boolean(nextDutyDate(duty.value, displayDate.value, -1, realToday.value, calendar.value)))
+const hasNext = computed(() => Boolean(nextDutyDate(duty.value, displayDate.value, 1, realToday.value, calendar.value)))
 
 function memberName(memberId) {
   return duty.value.members.find(member => member.id === memberId)?.name || '—'
 }
 function lineNames(line) {
-  if (line.names) return line.names.join('、')
+  if (line.names) return line.names.length ? line.names.join('、') + (line.missing ? ' · 缺 ' + line.missing + ' 人' : '') : '待指定'
   return line.memberIds.length ? line.memberIds.map(memberName).join('、') : '待指定'
 }
 
-const weekdayText = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-function formatDateLabel(dateStr) {
-  const [year, month, day] = dateStr.split('-').map(Number)
-  return `${month}月${day}日 ${weekdayText[new Date(year, month - 1, day).getDay()]}`
-}
-const dateLabel = computed(() => formatDateLabel(displayDate.value))
+const dateLabel = computed(() => formatDutyDate(displayDate.value))
 const previewing = computed(() => pinnedDate.value && pinnedDate.value !== realToday.value)
 
 function step(delta) {
-  const target = nextDutyDate(duty.value, displayDate.value, delta)
+  const target = nextDutyDate(duty.value, displayDate.value, delta, realToday.value, calendar.value)
   if (target) pinnedDate.value = target === realToday.value ? null : target
   editor.value = null
 }
@@ -79,22 +77,32 @@ function adjustFont(amount) {
 }
 
 const editor = ref(null)
+const editorError = ref('')
+const isCleaning = computed(() => editor.value?.rosterId === cleaningId)
+const people = computed(() => isCleaning.value ? calendar.value.pool(editor.value.date).map(m => ({ ...m, id: m.name })) : duty.value.members)
+watch(displayDate, () => { editor.value = null })
 function openLineEditor(section, line) {
+  editorError.value = ''
   editor.value = {
     date: displayDate.value,
-    dateLabel: formatDateLabel(displayDate.value),
+    dateLabel: formatDutyDate(displayDate.value),
     rosterId: section.roster.id,
     rosterName: section.roster.name,
     choreId: line.choreId,
     name: line.name
   }
 }
-const editorIds = computed(() => {
-  if (!editor.value) return []
+const currentLine = computed(() => {
+  if (!editor.value) return null
   const section = sections.value.find(item => item.roster.id === editor.value.rosterId)
-  const line = section?.lines.find(item => item.choreId === editor.value.choreId)
-  return line?.memberIds || []
+  return section?.lines.find(item => item.choreId === editor.value.choreId)
 })
+const editorIds = computed(() => currentLine.value?.names || currentLine.value?.memberIds || [])
+function changeCleaning(change) {
+  editorError.value = ''
+  try { contentStore.updateDuty({ cleaningChanges: change() }) }
+  catch (e) { editorError.value = e.message }
+}
 function writeEditorLine(mutate) {
   if (!editor.value) return
   const roster = duty.value.rosters.find(item => item.id === editor.value.rosterId)
@@ -107,6 +115,8 @@ function writeEditorLine(mutate) {
   contentStore.setOverride(editor.value.date, roster.id, entries)
 }
 function toggleEditorMember(memberId) {
+  if (isCleaning.value) return changeCleaning(() =>
+    togglePerson(duty.value, calendar.value, editor.value.date, currentLine.value, memberId))
   writeEditorLine(target => {
     const index = target.memberIds.indexOf(memberId)
     if (index >= 0) target.memberIds.splice(index, 1)
@@ -114,6 +124,7 @@ function toggleEditorMember(memberId) {
   })
 }
 function clearEditorLine() {
+  if (isCleaning.value) return changeCleaning(() => updateDay(duty.value, editor.value.date, { ...currentLine.value, names: [] }))
   writeEditorLine(target => { target.memberIds = [] })
 }
 
@@ -156,8 +167,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <aside class="blackboard-panel" :class="`blackboard-${side}`" aria-label="小黑板">
-    <header class="blackboard-header">
+  <aside class="blackboard-panel" :class="[`blackboard-${side}`, { 'editing-roster': editor && currentLine }]" aria-label="小黑板">
+    <header class="blackboard-header" :inert="!!(editor && currentLine)">
       <div><span class="blackboard-kicker">值日与记事</span><h2>小黑板</h2></div>
       <div class="blackboard-head-actions">
         <span v-if="previewing" class="blackboard-preview-badge">预览</span>
@@ -173,11 +184,11 @@ onUnmounted(() => {
         <strong>{{ taskTime(item) }}</strong>
       </RouterLink>
     </div>
-    <div class="blackboard-body">
+    <div class="blackboard-body" :inert="!!(editor && currentLine)">
       <template v-if="sections.length">
         <section v-for="section in sections" :key="section.roster.id" class="blackboard-roster">
-          <div class="blackboard-roster-head"><strong>{{ section.roster.name }}</strong><small v-if="section.roster.mode === 'cleaning'">清洁排班</small><small v-else-if="section.roster.mode === 'manual'">手动指定</small><small v-else>第 {{ section.occurrence + 1 }} 次</small></div>
-          <template v-if="section.roster.mode === 'manual'">
+          <div class="blackboard-roster-head"><strong>{{ section.roster.name }}</strong><small v-if="section.roster.mode === 'cleaning'">{{ section.manual ? '手动指定' : '自主排班' }}</small><small v-else-if="section.roster.mode === 'manual'">手动指定</small><small v-else>第 {{ section.occurrence + 1 }} 次</small></div>
+          <template v-if="section.roster.mode === 'manual' || section.roster.mode === 'cleaning'">
             <button v-for="line in section.lines" :key="line.choreId" type="button" class="blackboard-line blackboard-line-edit" :class="{ modified: line.overridden }" @click="openLineEditor(section, line)">
               <span class="blackboard-chore">{{ line.name }}<em v-if="line.overridden">调</em></span>
               <span class="blackboard-names">{{ lineNames(line) }}</span>
@@ -204,25 +215,28 @@ onUnmounted(() => {
         <button v-else ref="notepadButton" type="button" class="blackboard-notepad-text" :class="{ empty: !notepad }" @click="openNotepad">{{ notepad || '点此记点什么…' }}</button>
       </section>
     </div>
-    <footer class="blackboard-footer">
+    <footer class="blackboard-footer" :inert="!!(editor && currentLine)">
       <button type="button" class="micro-button icon-only" title="上一天" aria-label="上一天" :disabled="!hasPrev" @click="step(-1)"><FluentIcon icon="chevron-left-20-regular" :width="14" /></button>
       <span class="blackboard-date">{{ dateLabel }}</span>
       <button v-if="!atToday" type="button" class="micro-button" @click="backToday">回到今天</button>
       <button type="button" class="micro-button icon-only" title="下一天" aria-label="下一天" :disabled="!hasNext" @click="step(1)"><FluentIcon icon="chevron-right-20-regular" :width="14" /></button>
     </footer>
-    <div v-if="editor" class="blackboard-editor">
+    <div v-if="editor && currentLine" class="blackboard-editor" @keydown.esc.stop="editor = null">
       <div class="blackboard-editor-head">
         <strong>{{ editor.name }}</strong>
         <button type="button" class="micro-button icon-only" title="关闭" aria-label="关闭" @click="editor = null"><FluentIcon icon="dismiss-20-regular" :width="13" /></button>
       </div>
       <p class="blackboard-editor-hint">{{ editor.dateLabel }} · {{ editor.rosterName }} · 点选即保存</p>
       <div class="blackboard-editor-chips">
-        <button v-for="member in duty.members" :key="member.id" type="button" class="category-chip" :class="{ active: editorIds.includes(member.id) }" @click="toggleEditorMember(member.id)">{{ member.name }}</button>
+        <button v-for="member in people" :key="member.id" type="button" class="category-chip" :aria-pressed="editorIds.includes(member.id)" :class="{ active: editorIds.includes(member.id) }" @click="toggleEditorMember(member.id)">{{ member.name }}</button>
       </div>
+      <small v-if="editorError" class="field-error" role="alert">{{ editorError }}</small>
       <div class="blackboard-editor-actions">
         <button type="button" class="micro-button" :disabled="!editorIds.length" @click="clearEditorLine">清空</button>
-        <button type="button" class="micro-button micro-primary" @click="editor = null">完成</button>
+        <button v-if="isCleaning" type="button" class="micro-button" :disabled="!currentLine.overridden" @click="changeCleaning(() => updateDay(duty, editor.date, currentLine, true))">复原此项</button>
+        <button v-else type="button" class="micro-button micro-primary" @click="editor = null">完成</button>
       </div>
+      <CleaningDecision v-if="isCleaning" :date="editor.date" compact @done="editor = null" />
     </div>
   </aside>
 </template>

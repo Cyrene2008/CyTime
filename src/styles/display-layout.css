@@ -218,3 +218,8 @@ html[data-font="wengfaluosi"] .clock-view { --clock-unit: 19px; --clock-stretch:
 .swarm-scope-options { display: flex; flex-wrap: wrap; gap: 8px 20px; border: 0; margin: 14px 0; padding: 0; }
 .swarm-scope-options label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--text-secondary); }
 .swarm-scope-options input { accent-color: var(--accent); }
+
+/* A short roster should still leave room for the same editor and its actions. */
+.clock-view:not(.compact-boards) .blackboard-panel.editing-roster {
+  height: min(540px, calc(100% - var(--stage-status-clearance, var(--homework-top, 80px)) - var(--homework-bottom, 76px)));
+}

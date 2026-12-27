@@ -15,11 +15,10 @@ export function describeDays(days) {
 }
 
 export function sectionInfo(rule) {
-  const when = describeDays(rule.days) + rule.time
   let id = 'cleaning-' + rule.time + '-' + weekOrder.filter(day => rule.days.includes(day)).join('')
   if (rule.time === '晚上' && rule.days.length === 7) id = 'cleaning-evening'
   if (rule.time === '下午' && rule.days.length === 1 && rule.days[0] === 4) id = 'cleaning-thursday'
-  return { id, name: rule.title || when, mode: 'cleaning' }
+  return { id, name: rule.title || rule.time, mode: 'cleaning' }
 }
 
 export function checkRules(rules) {
