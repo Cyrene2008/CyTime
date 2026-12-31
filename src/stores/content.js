@@ -1,3 +1,5 @@
+import { emptyChanges, validChanges, renameCleaning } from '../services/cleaningCalendar'
+import { planMembers } from '../services/cleaningHandover'
 import { reactive, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { persistDesktopValue } from '../services/desktop'
@@ -16,6 +18,9 @@ const { dailyQuotes, flameJourneyQuotes, quoteMetadata, universityMottos } = quo
 const defaultDuty = () => ({
   members: [],
   cleaningPlans: [],
+  cleaningSchool: true,
+  cleaningName: '班级清洁',
+  cleaningChanges: emptyChanges(),
   cleaningEnabled: true,
   rosters: [],
   schoolDays: [],
@@ -49,6 +54,8 @@ function normalizeDuty(saved) {
   const duty = { ...defaultDuty(), ...(saved && typeof saved === 'object' ? saved : {}) }
   if (!Array.isArray(duty.members)) duty.members = []
   if (!validCleaningPlans(duty.cleaningPlans)) duty.cleaningPlans = []
+  if (!duty.cleaningPlans.length || !validChanges(duty.cleaningChanges)) duty.cleaningChanges = emptyChanges()
+  if (typeof duty.cleaningName !== 'string' || !duty.cleaningName.trim()) duty.cleaningName = '班级清洁'
   if (!Array.isArray(duty.rosters)) duty.rosters = []
   if (!Array.isArray(duty.schoolDays)) duty.schoolDays = []
   if (!Array.isArray(duty.activeDays)) duty.activeDays = []
@@ -293,7 +300,7 @@ export const useContentStore = defineStore('content', () => {
     persist()
   }
   let savingCleaningPlans = false
-  async function saveCleaningPlans(cleaningPlans, newMembers = []) {
+  async function saveCleaningPlans(cleaningPlans, newMembers = [], patch = {}) {
     if (savingCleaningPlans) throw new Error('正在保存上一份清洁名单，请稍后重试')
     savingCleaningPlans = true
     try {
@@ -310,7 +317,7 @@ export const useContentStore = defineStore('content', () => {
         members.push(entry)
         known.set(name, entry)
       }
-      const updated = { ...content, duty: { ...content.duty, cleaningPlans, members: sortMembersPinyin(members) } }
+      const updated = { ...content, duty: { ...content.duty, ...patch, cleaningPlans, members: sortMembersPinyin(members) } }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
       try {
         await persistDesktopValue(STORAGE_KEY, updated)
@@ -318,7 +325,7 @@ export const useContentStore = defineStore('content', () => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(content))
         throw error
       }
-      content.duty.cleaningPlans = cleaningPlans
+      Object.assign(content.duty, patch, { cleaningPlans })
       if (newMembers.length) content.duty.members = updated.duty.members
       persist()
     } catch {
@@ -349,13 +356,23 @@ export const useContentStore = defineStore('content', () => {
     return entry
   }
   function updateMember(member, patch) {
-    if (patch.name !== undefined) member.name = String(patch.name).trim() || member.name
+    if (patch.name !== undefined) {
+      const name = String(patch.name).trim() || member.name
+      if (name !== member.name && content.duty.members.some(m => m.name === name)) throw new Error('姓名重复，请加学号区分')
+      Object.assign(content.duty, renameCleaning(content.duty, member.name, name))
+      member.name = name
+    }
     if (patch.enName !== undefined) member.enName = String(patch.enName).trim()
     if (patch.gender !== undefined) member.gender = patch.gender
     sortMembers()
     persist()
   }
   function removeMember(member) {
+    const plans = content.duty.cleaningPlans
+    if (plans.some((p, i) => (!plans[i + 1] || plans[i + 1].start > localDateStr()) &&
+        planMembers(p).some(m => m.name === member.name))) {
+      throw new Error('此人仍参与清洁，请先在「名单与任务」取消参与并生成新计划，生效后再删除。')
+    }
     content.duty.members = content.duty.members.filter(item => item.id !== member.id)
     content.duty.rosters.forEach(roster => {
       roster.memberIds = (roster.memberIds || []).filter(memberId => memberId !== member.id)

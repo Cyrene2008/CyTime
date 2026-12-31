@@ -5,6 +5,7 @@ import { fetchQuoteCatalog, readQuoteFile } from '../services/quotes'
 import { getPlatform } from '../services/platform'
 import { checkDesktopUpdate, downloadDesktopUpdate, isDesktop as detectDesktop, setDesktopAutostart, setDesktopUriRegistration } from '../services/desktop'
 import { fetchNetworkTime, timeSourceOptions } from '../services/timeSync'
+import { pageSeconds } from '../services/homeworkTiming'
 import { useSettingsStore } from '../stores/settings'
 import { ccicClient } from '../services/ccic'
 import { downloadPlugin, savePluginFile } from '../utils/ccicPlugin'
@@ -38,6 +39,7 @@ let navSyncFrame = 0
 let navAnimation = null
 const draft = reactive({
   ...settingsStore.settings,
+  homeworkPageTimes: { ...settingsStore.settings.homeworkPageTimes },
   swarmPages: normalizeSwarmPages(settingsStore.settings.swarmPages),
   quoteLocalSources: JSON.parse(JSON.stringify(settingsStore.settings.quoteLocalSources || {})),
   quoteApiCategoryWeights: JSON.parse(JSON.stringify(settingsStore.settings.quoteApiCategoryWeights || {}))
@@ -256,9 +258,18 @@ function onCcicPortInput(event) {
   draft.ccicPort = digits ? Number(digits) : 0
 }
 
+const pageToSet = ref(1)
+const secondsToSet = ref(15)
+const turnModes = [['auto', '按作业量'], ['fixed', '自定义'], ['manual', '手动翻页']]
+const validTime = n => Number.isInteger(n) && n >= 1 && n <= 3600
 function save() {
+  if (draft.homeworkTurnMode === 'fixed' && !validTime(draft.homeworkFixedSeconds)) {
+    toastRef.value?.add({ title: '每页停留时间请填 1 至 3600 的整数秒', duration: 2400 })
+    return
+  }
   if (!draft.weatherCityNum) { toastRef.value?.add({ title: '请从搜索结果中选择城市', duration: 2400 }); return }
-  settingsStore.update({ ...draft })
+  settingsStore.update({ ...draft, homeworkFixedSeconds: pageSeconds(draft.homeworkFixedSeconds),
+    homeworkPageTimes: { ...draft.homeworkPageTimes } })
   toastRef.value?.add({ title: '设置已保存', duration: 2400 })
 }
 function cancel() { emit('close') }
@@ -707,9 +718,37 @@ onBeforeUnmount(() => {
         <template v-else-if="activePane === 'layout'">
           <span class="settings-kicker">视觉外观</span><h2>组件布局</h2><p class="settings-lead">调整状态栏与面板的大小和位置。</p>
           <section class="setting-card"><h3>状态栏</h3><label class="range-control">整体缩放 <strong>{{ draft.statusDockScale }}%</strong><input v-model.number="draft.statusDockScale" type="range" min="60" max="150" step="5" /></label><label class="range-control">垂直位置 <strong>{{ draft.statusDockOffsetY }}px</strong><input v-model.number="draft.statusDockOffsetY" type="range" min="0" max="240" step="2" /></label></section>
-          <section class="setting-card"><h3>作业板</h3><label class="range-control">面板宽度 <strong>{{ draft.homeworkWidth }}px</strong><input v-model.number="draft.homeworkWidth" type="range" min="200" max="520" step="10" /></label><label class="range-control">贴边偏移 <strong>{{ draft.homeworkOffsetX }}px</strong><input v-model.number="draft.homeworkOffsetX" type="range" min="0" max="240" step="4" /></label><label class="range-control">每条最短停留 <strong>{{ draft.homeworkPageInterval }} 秒</strong><input v-model.number="draft.homeworkPageInterval" type="range" min="3" max="60" step="1" /></label>
-            <label class="range-control">抄写速度 <strong>{{ draft.homeworkCopySpeed }} 字/分钟</strong><input v-model.number="draft.homeworkCopySpeed" type="range" min="10" max="60" step="1" /></label>
-            <p>逐条估算抄写科目和正文 1.5 遍的时间，取每条的估算值与最短停留时间中较长者，再按页相加。固定显示的作业不重复计时。只有一页时保持显示。</p>
+          <section class="setting-card"><h3>作业板</h3><label class="range-control">面板宽度 <strong>{{ draft.homeworkWidth }}px</strong><input v-model.number="draft.homeworkWidth" type="range" min="200" max="520" step="10" /></label><label class="range-control">贴边偏移 <strong>{{ draft.homeworkOffsetX }}px</strong><input v-model.number="draft.homeworkOffsetX" type="range" min="0" max="240" step="4" /></label>
+            <div class="setting-row">
+              <h3>换页时间</h3>
+              <div class="segmented-control homework-turn-options" role="group" aria-label="换页方式">
+                <button v-for="[mode, label] in turnModes" :key="mode" type="button"
+                  :class="{ active: draft.homeworkTurnMode === mode }" :aria-pressed="draft.homeworkTurnMode === mode"
+                  @click="draft.homeworkTurnMode = mode">{{ label }}</button>
+              </div>
+            </div>
+            <template v-if="draft.homeworkTurnMode === 'auto'">
+              <label class="range-control">每条最短停留 <strong>{{ draft.homeworkPageInterval / 2 }} 秒</strong><input v-model.number="draft.homeworkPageInterval" type="range" min="3" max="60" step="1" :aria-valuetext="draft.homeworkPageInterval / 2 + ' 秒'" /></label>
+              <label class="range-control">抄写速度 <strong>{{ draft.homeworkCopySpeed }} 字/分钟</strong><input v-model.number="draft.homeworkCopySpeed" type="range" min="10" max="60" step="1" /></label>
+              <p>根据每条作业的科目和正文估算。自动停留时间已缩短一半，固定显示的作业不计入。</p>
+            </template>
+            <template v-else-if="draft.homeworkTurnMode === 'fixed'">
+              <div class="inline-form duty-extra-form">
+                <label class="duty-calibrate-number">每页停留<input v-model.number="draft.homeworkFixedSeconds" aria-label="每页停留秒数" type="number" inputmode="numeric" min="1" max="3600" />秒</label>
+                <small class="duty-hint">按输入秒数换页，范围 1 至 3600 秒。</small>
+              </div>
+              <div class="inline-form duty-extra-form duty-card-gap">
+                <label class="duty-calibrate-number">第<input v-model.number="pageToSet" aria-label="自定义页码" type="number" min="1" max="999" />页</label>
+                <label class="duty-calibrate-number">停留<input v-model.number="secondsToSet" aria-label="本页停留秒数" type="number" min="1" max="3600" />秒</label>
+                <button type="button" class="subtle-button" :disabled="!validTime(secondsToSet) || !validTime(pageToSet) || pageToSet > 999" @click="draft.homeworkPageTimes[pageToSet] = secondsToSet">指定这一页</button>
+              </div>
+              <div class="category-chips duty-chip-row">
+                <button v-for="(sec, num) in draft.homeworkPageTimes" :key="num" type="button" class="category-chip active" @click="delete draft.homeworkPageTimes[num]">第 {{ num }} 页 · {{ sec }} 秒 ×</button>
+              </div>
+              <p>可单独指定页码，点标签取消。字号或内容变化时按新页码计时，其他页沿用统一时间。</p>
+            </template>
+            <p v-else>仅通过作业板下方的按钮翻页。</p>
+            <p>只有一页时保持显示。</p>
           </section>
           <section class="setting-card"><h3>小黑板</h3><label class="range-control">面板宽度 <strong>{{ draft.blackboardWidth }}px</strong><input v-model.number="draft.blackboardWidth" type="range" min="200" max="520" step="10" /></label></section>
         </template>

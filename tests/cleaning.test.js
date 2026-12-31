@@ -95,7 +95,11 @@ test('blackboard date navigation honors the start, weekends, Thursdays and indep
   assert.equal(nextDutyDate(duty, start, -1), null)
   assert.equal(nextDutyDate(duty, '2026-12-04', 1), '2026-12-05')
   assert.ok(applicableDate(duty, '2026-12-05'))
-  assert.equal(resolveDay(duty, start).length, 2)
+  const sections = resolveDay(duty, start)
+  assert.equal(sections.length, 1)
+  assert.equal(sections[0].roster.name, '班级清洁')
+  assert.deepEqual(sections[0].lines.map(l => l.time), ['下午', '下午', '下午', '下午', '晚上', '晚上'])
+  assert.deepEqual(sections[0].lines.flatMap(l => l.names), cleaningSections(cleaningPlans, start).flatMap(s => s.lines.flatMap(l => l.names)))
   assert.equal(resolveDay(duty, '2026-12-05').length, 1)
   const manual = { id: 'other', name: '其他值日', mode: 'manual', chores: [] }
   duty.rosters.push(manual)

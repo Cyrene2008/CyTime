@@ -1,5 +1,9 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import CleaningDecision from './CleaningDecision.vue'
+import { useTimeStore } from '../stores/time'
+import { weekdayIndex } from '../utils/dutyDate'
+import { createCleaningCalendar, cleaningId, cleaningStats, formatDutyDate, togglePerson, updateDay } from '../services/cleaningCalendar'
 import CleaningSettingsPanel from './CleaningSettingsPanel.vue'
 import { useContentStore } from '../stores/content'
 import { localDateStr, dateAdd, isDateString, countOccurrences, occurrenceIndex, createOccurrenceResolver, nextRosterDate, resolveRosterDay, rosterApplies, dutyStats } from '../services/duty'
@@ -25,7 +29,9 @@ const tab = ref('members')
 const genderOptions = [{ value: '', label: '未设置' }, { value: 'male', label: '男' }, { value: 'female', label: '女' }]
 const choreGenderOptions = [{ value: 'any', label: '不限' }, { value: 'no-female', label: '女生避开' }, { value: 'no-male', label: '男生避开' }]
 const weekdayChips = [{ value: 1, label: '一' }, { value: 2, label: '二' }, { value: 3, label: '三' }, { value: 4, label: '四' }, { value: 5, label: '五' }, { value: 6, label: '六' }, { value: 0, label: '日' }]
-const weekdayText = ['日', '一', '二', '三', '四', '五', '六']
+const timeStore = useTimeStore()
+const today = computed(() => localDateStr(new Date(timeStore.now)))
+const calendar = computed(() => createCleaningCalendar(duty.value, today.value))
 
 function genderLabel(value) {
   return value === 'female' ? '女' : value === 'male' ? '男' : '未设置'
@@ -34,11 +40,8 @@ function memberName(memberId) {
   return membersById.value.get(memberId)?.name || '—'
 }
 function lineNames(line) {
+  if (line.names) return line.names.length ? line.names.join('、') + (line.missing ? ' · 缺 ' + line.missing + ' 人' : '') : '待指定'
   return line.memberIds.length ? line.memberIds.map(memberName).join('、') : '待指定'
-}
-function formatPreviewDate(dateStr) {
-  const [year, month, day] = String(dateStr).split('-').map(Number)
-  return `${month}月${day}日 周${weekdayText[new Date(year, month - 1, day).getDay()]}`
 }
 function choreSummary(chores) {
   return Object.entries(chores).map(([name, count]) => `${name}×${count}`).join(' · ')
@@ -52,11 +55,23 @@ const cleaning = ref(null)
 function addMember() {
   const name = memberForm.name.trim()
   if (!name) return
+  if (duty.value.members.some(m => m.name === name)) {
+    memberMessage.value = '姓名重复，请加学号区分'
+    return
+  }
   contentStore.addMember({ name, enName: memberForm.enName, gender: memberForm.gender })
   memberForm.name = ''
   memberForm.enName = ''
   memberForm.gender = ''
   memberMessage.value = `已添加 ${name}`
+}
+function changeMember(member, input) {
+  memberMessage.value = ''
+  try {
+    if (!input) contentStore.removeMember(member)
+    else contentStore.updateMember(member, { name: input.value })
+  } catch (e) { memberMessage.value = e.message }
+  if (input) input.value = member.name
 }
 function cycleGender(member) {
   const next = member.gender === '' ? 'male' : member.gender === 'male' ? 'female' : ''
@@ -156,10 +171,26 @@ const statsRosterId = ref('')
 const previewStart = ref(localDateStr())
 const previewCount = ref(14)
 const exportMessage = ref('')
-const previewCountOptions = [14, 28, 56].map(value => ({ value, label: `${value} 次排班` }))
-const rosterOptions = computed(() => duty.value.rosters.map(roster => ({ value: roster.id, label: roster.name })))
-const previewRoster = computed(() => duty.value.rosters.find(roster => roster.id === previewRosterId.value) || duty.value.rosters[0] || null)
-const statsRoster = computed(() => duty.value.rosters.find(roster => roster.id === statsRosterId.value) || duty.value.rosters[0] || null)
+const counts = [14, 28, 56].map(value => ({ value, label: `${value} 次排班` }))
+const rosters = computed(() => duty.value.cleaningPlans.length ? [...duty.value.rosters, calendar.value.roster] : duty.value.rosters)
+const rosterOptions = computed(() => rosters.value.map(roster => ({ value: roster.id, label: roster.name + (roster.enabled === false ? '（已停用）' : '') })))
+const previewRoster = computed(() => rosters.value.find(r => r.id === previewRosterId.value) || rosters.value.find(r => r.enabled !== false) || rosters.value[0])
+const statsRoster = computed(() => rosters.value.find(r => r.id === statsRosterId.value) || rosters.value.find(r => r.enabled !== false) || rosters.value[0])
+const isCleaning = computed(() => previewRoster.value?.mode === 'cleaning')
+const previewCountOptions = computed(() => isCleaning.value ? [{ value: 7, label: '所在周' }, ...counts] : counts)
+const editError = ref('')
+const previewCard = ref(null)
+const editMembers = computed(() => isCleaning.value ? calendar.value.pool(editingDate.value).map(m => ({ ...m, id: m.name })) : duty.value.members)
+const monday = date => dateAdd(date, -((weekdayIndex(date) + 6) % 7))
+const weekOnly = ref(false)
+const statsDate = ref(today.value)
+function showCleaning(date) {
+  previewRosterId.value = statsRosterId.value = cleaningId
+  previewStart.value = statsDate.value = date
+  tab.value = 'preview'
+  nextTick(() => previewCard.value?.scrollIntoView({ block: 'start' }))
+}
+watch(isCleaning, value => { if (!value && previewCount.value === 7) previewCount.value = 14 })
 const previewRosterValue = computed({
   get: () => previewRoster.value?.id || '',
   set: value => { previewRosterId.value = value }
@@ -169,9 +200,20 @@ const statsRosterValue = computed({
   set: value => { statsRosterId.value = value }
 })
 
-const previewRows = computed(() => {
+const baseRows = computed(() => {
   const roster = previewRoster.value
-  if (!roster || roster.enabled === false || !isDateString(previewStart.value)) return []
+  if (!roster || !isDateString(previewStart.value)) return []
+  if (isCleaning.value) {
+    const start = previewStart.value
+    const week = monday(start)
+    const rows = previewCount.value === 7 ? calendar.value.rows(week, 7, dateAdd(week, 6)) : calendar.value.rows(start, previewCount.value)
+    if (editingDate.value === start && !rows.some(row => row.date === start)) {
+      rows.push(calendar.value.day(start))
+      rows.sort((a, b) => a.date.localeCompare(b.date))
+    }
+    return rows
+  }
+  if (roster.enabled === false) return []
   const today = localDateStr()
   let date = previewStart.value
   if (!rosterApplies(duty.value, roster, date, today)) date = nextRosterDate(duty.value, roster, date, 1, today)
@@ -190,6 +232,13 @@ const previewRows = computed(() => {
   }))
 })
 
+const shift = ref('')
+const shifts = computed(() => isCleaning.value ? [...new Set(baseRows.value.flatMap(row => row.lines.map(l => l.time)).filter(Boolean))] : [])
+const previewRows = computed(() => {
+  if (!shift.value || !shifts.value.includes(shift.value)) return baseRows.value
+  return baseRows.value.map(row => ({ ...row, lines: row.lines.filter(l => l.time === shift.value) }))
+    .filter(row => row.lines.length || row.date === editingDate.value)
+})
 async function exportPreview() {
   const roster = previewRoster.value
   if (!roster || !previewRows.value.length) return
@@ -207,6 +256,12 @@ const extraName = ref('')
 function loadLines(dateStr) {
   const roster = previewRoster.value
   if (!roster) return
+  editError.value = ''
+  if (isCleaning.value) {
+    editLines.value = calendar.value.day(dateStr).lines
+    expandedEditChoreId.value = ''
+    return
+  }
   const fresh = resolveRosterDay(duty.value, roster, dateStr, localDateStr())
   editLines.value = fresh.lines.map(line => ({ choreId: line.choreId, name: line.name, memberIds: [...line.memberIds], extra: Boolean(line.extra) }))
   expandedEditChoreId.value = ''
@@ -231,13 +286,23 @@ function saveEditor() {
   if (!roster || !editingDate.value) return
   contentStore.setOverride(editingDate.value, roster.id, editLines.value.map(line => ({ choreId: line.choreId, name: line.name, memberIds: [...line.memberIds] })))
 }
+function saveCleaningEdit(change) {
+  try {
+    const expanded = expandedEditChoreId.value
+    contentStore.updateDuty({ cleaningChanges: change() })
+    loadLines(editingDate.value)
+    if (editLines.value.some(l => l.choreId === expanded)) expandedEditChoreId.value = expanded
+  } catch (e) { editError.value = e.message }
+}
 function toggleEditMember(line, memberId) {
+  if (isCleaning.value) return saveCleaningEdit(() => togglePerson(duty.value, calendar.value, editingDate.value, line, memberId))
   const index = line.memberIds.indexOf(memberId)
   if (index >= 0) line.memberIds.splice(index, 1)
   else line.memberIds.push(memberId)
   saveEditor()
 }
 function removeEditLine(line) {
+  if (isCleaning.value) return saveCleaningEdit(() => updateDay(duty.value, editingDate.value, line, true))
   editLines.value = editLines.value.filter(item => item !== line)
   if (expandedEditChoreId.value === line.choreId) expandedEditChoreId.value = ''
   saveEditor()
@@ -246,6 +311,12 @@ function addExtraLine() {
   const name = extraName.value.trim()
   if (!name) return
   const line = { choreId: `extra-${Date.now()}`, name, memberIds: [], extra: true }
+  if (isCleaning.value) {
+    if (editLines.value.some(l => l.name === name)) { editError.value = '该任务已存在'; return }
+    expandedEditChoreId.value = line.choreId
+    extraName.value = ''
+    return saveCleaningEdit(() => updateDay(duty.value, editingDate.value, { ...line, names: [] }))
+  }
   editLines.value.push(line)
   expandedEditChoreId.value = line.choreId
   extraName.value = ''
@@ -254,6 +325,7 @@ function addExtraLine() {
 function restoreDay() {
   const roster = previewRoster.value
   if (!roster || !editingDate.value) return
+  if (isCleaning.value) return saveCleaningEdit(() => updateDay(duty.value, editingDate.value))
   contentStore.clearOverride(editingDate.value, roster.id)
   loadLines(editingDate.value)
 }
@@ -298,15 +370,21 @@ function clearAnchor(dateStr) {
 }
 
 watch([previewRosterValue, previewStart, previewCount, tab], () => {
+  shift.value = ''
   closeEditor()
   calibratingDate.value = ''
   exportMessage.value = ''
 })
 
 // ---- 次数统计
+const statsPeriod = computed(() => {
+  const from = monday(statsDate.value)
+  return weekOnly.value && from ? [from, dateAdd(from, 6)] : [calendar.value.first, today.value]
+})
 const allStatsRows = computed(() => {
   const roster = statsRoster.value
   if (!roster) return []
+  if (roster.mode === 'cleaning') return cleaningStats(calendar.value, ...statsPeriod.value)
   const from = duty.value.schoolDays[0] || localDateStr()
   const stats = dutyStats(duty.value, roster, from, localDateStr())
   return duty.value.members
@@ -318,12 +396,13 @@ const allStatsRows = computed(() => {
 })
 const statsRows = computed(() => allStatsRows.value.filter(row => row.total > 0))
 const statsMax = computed(() => Math.max(1, ...statsRows.value.map(row => row.total)))
-const statsRange = computed(() => duty.value.schoolDays.length ? `${duty.value.schoolDays[0]} ~ ${localDateStr()} · 共 ${duty.value.schoolDays.length} 个在校日` : '暂无在校日记录')
+const statsRange = computed(() => statsRoster.value?.mode === 'cleaning' ? statsPeriod.value.join(' ~ ') + ' · 按安排统计，含手动指定' : duty.value.schoolDays.length ? `${duty.value.schoolDays[0]} ~ ${localDateStr()} · 共 ${duty.value.schoolDays.length} 个在校日` : '暂无在校日记录')
 
 async function exportStats() {
   if (!statsRoster.value || !statsRows.value.length) return
   try {
-    const saved = await chooseAndSaveFile(serializeDutyStats(statsRoster.value, allStatsRows.value), `${fileNamePart(statsRoster.value.name)}-${localDateStr()}-次数统计.csv`)
+    const prefix = statsRoster.value.mode === 'cleaning' && weekOnly.value ? statsPeriod.value[0] : localDateStr()
+    const saved = await chooseAndSaveFile(serializeDutyStats(statsRoster.value, allStatsRows.value), `${fileNamePart(statsRoster.value.name)}-${prefix}-次数统计.csv`)
     exportMessage.value = saved ? '统计已导出' : '已取消导出'
   } catch { exportMessage.value = '导出失败，请重试' }
 }
@@ -333,8 +412,6 @@ async function exportStats() {
   <div class="settings-tabs duty-tabs">
     <button v-for="item in tabs" :key="item.value" type="button" :class="{ active: tab === item.value }" @click="tab = item.value">{{ item.label }}</button>
   </div>
-
-  <CleaningSettingsPanel ref="cleaning" :tab="tab" @navigate="tab = $event" />
 
   <section v-if="tab === 'members'" class="setting-card">
     <div class="card-toolbar">
@@ -360,27 +437,29 @@ async function exportStats() {
     <div class="managed-list">
       <div v-for="member in duty.members" :key="member.id" class="managed-item">
         <span class="duty-member-cell">
-          <input class="duty-name-input" :value="member.name" @change="contentStore.updateMember(member, { name: $event.target.value })" />
+          <input class="duty-name-input" :value="member.name" @change="changeMember(member, $event.target)" />
           <small>{{ member.enName || '—' }}</small>
         </span>
         <span class="duty-member-actions">
           <button type="button" class="toggle-chip" @click="cycleGender(member)">{{ genderLabel(member.gender) }}</button>
-          <button type="button" class="icon-text-button icon-only" title="删除成员" aria-label="删除成员" @click="contentStore.removeMember(member)"><FluentIcon icon="delete-20-regular" :width="14" /></button>
+          <button type="button" class="icon-text-button icon-only" title="删除成员" aria-label="删除成员" @click="changeMember(member)"><FluentIcon icon="delete-20-regular" :width="14" /></button>
         </span>
       </div>
       <p v-if="!duty.members.length" class="empty-inline">还没有成员，请导入名单文件或手动添加。</p>
     </div>
   </section>
 
-  <section v-else-if="tab === 'rosters'" class="setting-card">
+  <section v-show="tab === 'rosters'" class="setting-card">
     <div class="card-toolbar">
       <div><h3>值日名单</h3><p>按用途创建名单，分别安排任务。</p></div>
       <div class="inline-form">
         <input v-model="newRosterName" placeholder="名单名称" @keydown.enter.prevent="addRoster" />
         <button type="button" class="subtle-button" @click="addRoster">新建名单</button>
+        <button type="button" class="subtle-button" @click="cleaning?.expand()">自主排班</button>
       </div>
     </div>
-    <div class="managed-list">
+    <div class="managed-list duty-roster-list">
+      <CleaningSettingsPanel ref="cleaning" @navigate="tab = $event" @preview="showCleaning" />
       <div v-for="roster in duty.rosters" :key="roster.id" class="duty-roster-card">
         <div class="managed-item duty-roster-head">
           <span class="duty-roster-title" @click="toggleRoster(roster)">
@@ -399,6 +478,7 @@ async function exportStats() {
               <input class="duty-name-input" :value="roster.name" @change="contentStore.updateRoster(roster, { name: $event.target.value.trim() || roster.name })" />
               <button type="button" class="toggle-chip" :class="{ active: roster.enabled !== false }" @click="contentStore.updateRoster(roster, { enabled: roster.enabled === false })">启用</button>
               <button type="button" class="toggle-chip" :class="{ active: roster.mode !== 'manual' }" @click="contentStore.updateRoster(roster, { mode: 'auto' })">自动轮换</button>
+              <button v-if="roster.mode === 'manual' && !duty.cleaningPlans.length" type="button" class="toggle-chip" @click="cleaning?.adopt(roster)">接续为自主排班</button>
               <button type="button" class="toggle-chip" :class="{ active: roster.mode === 'manual' }" @click="contentStore.updateRoster(roster, { mode: 'manual' })">手动指定</button>
             </div>
           </div>
@@ -449,11 +529,11 @@ async function exportStats() {
           </div>
         </div>
       </div>
-      <p v-if="!duty.rosters.length" class="empty-inline">还没有值日名单，先新建一个。</p>
+      <p v-if="!rosters.length" class="empty-inline">还没有值日名单，先新建一个。</p>
     </div>
   </section>
 
-  <section v-else-if="tab === 'preview'" class="setting-card">
+  <section v-if="tab === 'preview'" class="setting-card">
     <div class="card-toolbar">
       <div><h3>在校日与节假日</h3><p>当天自动记录，漏记可补记。</p></div>
       <div class="inline-form duty-date-row">
@@ -491,33 +571,50 @@ async function exportStats() {
     </div>
   </section>
 
-  <section v-if="tab === 'preview'" class="setting-card">
+  <section v-if="tab === 'preview'" ref="previewCard" class="setting-card">
     <div class="card-toolbar">
       <div><h3>排班与调整</h3><p>查看排班，或调整某一天的人员。</p></div>
       <FluentSelect v-if="rosterOptions.length" v-model="previewRosterValue" :options="rosterOptions" aria-label="选择名单" />
     </div>
-    <div v-if="previewRoster" class="duty-preview-toolbar"><label>开始日期<FluentDatePicker v-model="previewStart" placeholder="选择日期" /></label><FluentSelect v-model="previewCount" :options="previewCountOptions" aria-label="排班数量" /><button type="button" class="subtle-button" :disabled="!previewRows.some(row => row.lines.length)" @click="exportPreview"><FluentIcon icon="arrow-download-20-regular" :width="14" />导出排班</button></div>
+    <div v-if="previewRoster" class="duty-preview-toolbar">
+      <label>开始日期<FluentDatePicker v-model="previewStart" placeholder="选择日期" /></label>
+      <button v-if="isCleaning" type="button" class="subtle-button" :disabled="!isDateString(previewStart) || previewStart < calendar.first" @click="openEditor({ date: previewStart })">指定当天</button>
+      <FluentSelect v-model="previewCount" :options="previewCountOptions" aria-label="排班数量" />
+      <button type="button" class="subtle-button" :disabled="!previewRows.some(row => row.lines.length)" @click="exportPreview"><FluentIcon icon="arrow-download-20-regular" :width="14" />导出排班</button>
+    </div>
     <p v-if="exportMessage" class="inline-status" role="status">{{ exportMessage }}</p>
+    <div v-if="isCleaning && previewCount === 7" class="data-actions">
+      <button type="button" class="micro-button" :disabled="monday(previewStart) <= calendar.first" @click="previewStart = dateAdd(previewStart, -7)">上一周</button>
+      <button type="button" class="micro-button" @click="previewStart = today">本周</button>
+      <button type="button" class="micro-button" @click="previewStart = dateAdd(previewStart, 7)">下一周</button>
+    </div>
+    <div v-if="shifts.length > 1" class="category-chips duty-chip-row" role="group" aria-label="筛选班次">
+      <button v-for="time in ['', ...shifts]" :key="time" type="button" class="category-chip" :class="{active: shift === time}" :aria-pressed="shift === time" @click="shift = time; closeEditor()">{{ time || '全部时段' }}</button>
+    </div>
+    <small v-if="isCleaning" class="duty-hint">{{ previewRoster.enabled ? '' : '名单已停用，仅供预览。' }}选日期后点「指定当天」，休息日也可加临时任务。点姓名可改。</small>
+    <p v-if="previewRoster && !previewRows.length" class="empty-inline">{{ !isCleaning && !previewRoster.enabled ? '名单已停用' : '所选范围暂无排班，请核对日期与适用星期。' }}</p>
     <div v-if="previewRoster" class="managed-list duty-preview-list">
       <div v-for="row in previewRows" :key="row.date" class="duty-preview-item" :class="{ editing: editingDate === row.date }">
         <div class="duty-preview-head">
           <span class="duty-preview-date">
-            <strong>{{ formatPreviewDate(row.date) }}</strong>
-            <small v-if="previewRoster?.mode !== 'manual'">第 {{ row.occurrence + 1 }} 次</small>
-            <em v-if="row.date === localDateStr()" class="duty-flag duty-flag-today">今天</em>
+            <strong>{{ formatDutyDate(row.date) }}</strong>
+            <small v-if="!isCleaning && previewRoster?.mode !== 'manual'">第 {{ row.occurrence + 1 }} 次</small>
+            <em v-if="row.date === today" class="duty-flag duty-flag-today">今天</em>
             <em v-if="row.anchored" class="duty-flag">已定次</em>
             <em v-if="row.overridden" class="duty-flag">已手动</em>
           </span>
           <span class="duty-member-actions">
-            <button v-if="previewRoster?.mode !== 'manual'" type="button" class="icon-text-button" :class="{ 'duty-active-button': calibratingDate === row.date }" @click="toggleCalibrate(row)"><FluentIcon icon="calendar-20-regular" :width="14" /> {{ calibratingDate === row.date ? '收起定次' : '定次' }}</button>
+            <button v-if="!isCleaning && previewRoster?.mode !== 'manual'" type="button" class="icon-text-button" :class="{ 'duty-active-button': calibratingDate === row.date }" @click="toggleCalibrate(row)"><FluentIcon icon="calendar-20-regular" :width="14" /> {{ calibratingDate === row.date ? '收起定次' : '定次' }}</button>
             <button type="button" class="icon-text-button" @click="editingDate === row.date ? closeEditor() : openEditor(row)"><FluentIcon :icon="editingDate === row.date ? 'chevron-up-20-regular' : 'edit-20-regular'" :width="14" /> {{ editingDate === row.date ? '收起' : '改' }}</button>
           </span>
         </div>
         <div class="duty-preview-lines">
           <div v-for="line in row.lines" :key="line.choreId" class="duty-line" :class="{ overridden: line.overridden }">
             <span class="duty-line-chore">{{ line.name }}<em v-if="line.overridden">调</em></span>
-            <span class="duty-line-names">{{ lineNames(line) }}</span>
+            <button v-if="isCleaning || previewRoster.mode === 'manual'" type="button" class="duty-line-names duty-person" @click="openEditor(row); expandedEditChoreId = line.choreId">{{ lineNames(line) }}</button>
+            <span v-else class="duty-line-names">{{ lineNames(line) }}</span>
           </div>
+          <small v-if="row.waived?.length" class="duty-hint">本次免值 · {{ row.waived.join('、') }}</small>
           <p v-if="!row.lines.length" class="empty-inline">该名单还没有任务。</p>
         </div>
         <div v-if="editingDate === row.date" class="duty-editor">
@@ -531,15 +628,17 @@ async function exportStats() {
               <button v-if="line.extra" type="button" class="icon-text-button icon-only" title="删除临时任务" aria-label="删除临时任务" @click="removeEditLine(line)"><FluentIcon icon="delete-20-regular" :width="13" /></button>
             </div>
             <div v-if="expandedEditChoreId === line.choreId" :id="`duty-edit-${row.date}-${line.choreId}`" class="category-chips duty-chip-row">
-              <button v-for="member in duty.members" :key="member.id" type="button" class="category-chip" :class="{ active: line.memberIds.includes(member.id) }" :aria-pressed="line.memberIds.includes(member.id)" @click="toggleEditMember(line, member.id)">{{ member.name }}</button>
+              <button v-for="member in editMembers" :key="member.id" type="button" class="category-chip" :class="{ active: (line.names || line.memberIds).includes(member.id) }" :aria-pressed="(line.names || line.memberIds).includes(member.id)" @click="toggleEditMember(line, member.id)">{{ member.name }}</button>
             </div>
           </div>
+          <p v-if="editError" class="field-error" role="alert">{{ editError }}</p>
           <div class="inline-form duty-extra-form">
             <input v-model="extraName" placeholder="临时任务名称（如 大扫除加项）" @keydown.enter.prevent="addExtraLine" />
             <button type="button" class="subtle-button" @click="addExtraLine"><FluentIcon icon="add-20-regular" :width="14" /> 加一项</button>
-            <button type="button" class="subtle-button" @click="restoreDay"><FluentIcon icon="arrow-reset-20-regular" :width="14" /> 复原为自动</button>
-            <button type="button" class="subtle-button" @click="closeEditor"><FluentIcon icon="checkmark-20-regular" :width="14" /> 完成</button>
+            <button type="button" class="subtle-button" @click="restoreDay"><FluentIcon icon="arrow-reset-20-regular" :width="14" /> {{ isCleaning ? '复原当天' : '复原为自动' }}</button>
+            <button v-if="!isCleaning" type="button" class="subtle-button" @click="closeEditor"><FluentIcon icon="checkmark-20-regular" :width="14" /> 完成</button>
           </div>
+          <CleaningDecision v-if="isCleaning" :date="row.date" @done="closeEditor" />
         </div>
         <div v-if="calibratingDate === row.date" class="duty-editor duty-calibrate">
           <p :id="`duty-calibrate-hint-${row.date}`" class="duty-hint">从这天起调整轮换，预览后应用。</p>
@@ -572,6 +671,16 @@ async function exportStats() {
       <div><h3>次数统计</h3><p>范围：{{ statsRange }}</p></div>
       <FluentSelect v-if="rosterOptions.length" v-model="statsRosterValue" :options="rosterOptions" aria-label="选择名单" />
     </div>
+    <div v-if="statsRoster?.mode === 'cleaning'" class="duty-preview-toolbar">
+      <button type="button" :class="{ active: !weekOnly }" class="toggle-chip" @click="weekOnly = false">截至今天</button>
+      <button type="button" :class="{ active: weekOnly }" class="toggle-chip" @click="weekOnly = true">按周统计</button>
+      <template v-if="weekOnly">
+        <button type="button" class="micro-button" :disabled="monday(statsDate) <= calendar.first" @click="statsDate = dateAdd(statsDate, -7)">上一周</button>
+        <FluentDatePicker v-model="statsDate" aria-label="统计日期所在周" />
+        <button type="button" class="micro-button" @click="statsDate = dateAdd(statsDate, 7)">下一周</button>
+        <button type="button" class="micro-button" @click="statsDate = today">本周</button>
+      </template>
+    </div>
     <div class="data-actions duty-stats-actions"><button type="button" class="subtle-button" :disabled="!statsRows.length" @click="exportStats"><FluentIcon icon="arrow-download-20-regular" :width="14" />导出统计</button></div>
     <p v-if="exportMessage" class="inline-status" role="status">{{ exportMessage }}</p>
     <div v-if="statsRows.length" class="managed-list">
@@ -588,4 +697,7 @@ async function exportStats() {
 .duty-tabs { overflow-x: auto; }
 .duty-import-actions { flex-wrap: wrap; }
 .duty-tabs > button { flex: 0 0 auto; white-space: nowrap; }
+.duty-person { background: none; border: 0; padding: 0; font: inherit; text-align: right; color: inherit; cursor: pointer; }
+.duty-person:hover { text-decoration: underline; }
+.duty-roster-list { max-height: none; overflow: visible; }
 </style>

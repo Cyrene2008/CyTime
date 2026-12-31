@@ -10,3 +10,20 @@ export function homeworkPageMs(items, minimum = 10, speed = 30) {
   }
   return Math.min(2147483647, Math.ceil(seconds) * 1000)
 }
+
+// Keep the 26.0.11 estimate intact, including its per-entry floor and rounding.
+// The multiplier applies exactly once, even after restoring an old backup.
+export function pageSeconds(value, fallback = 15) {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? Math.min(3600, Math.max(1, Math.round(n))) : fallback
+}
+
+export function homeworkDuration(items, settings = {}, page = 1) {
+  if (!items.length || settings.homeworkTurnMode === 'manual') return 0
+  if (settings.homeworkTurnMode === 'fixed') {
+    const fallback = pageSeconds(settings.homeworkFixedSeconds)
+    return pageSeconds(settings.homeworkPageTimes?.[page], fallback) * 1000
+  }
+  const estimate = homeworkPageMs(items, settings.homeworkPageInterval, settings.homeworkCopySpeed)
+  return Math.round(estimate / 2)
+}

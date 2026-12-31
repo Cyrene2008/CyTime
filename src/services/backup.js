@@ -1,3 +1,4 @@
+import { validChanges } from './cleaningCalendar.js'
 import { validCleaningPlans } from './cleaning.js'
 import { migrateQuoteSettings } from './quoteEndpoints.js'
 
@@ -45,6 +46,11 @@ export function parseBackup(input) {
     if (own(value, section)) requireValue(record(value[section]), '数据')
   }
   const settings = value.settings || {}
+  const seconds = n => Number.isInteger(n) && n >= 1 && n <= 3600
+  if (own(settings, 'homeworkTurnMode')) requireValue(['auto', 'fixed', 'manual'].includes(settings.homeworkTurnMode), '作业换页方式')
+  if (own(settings, 'homeworkFixedSeconds')) requireValue(seconds(settings.homeworkFixedSeconds), '作业换页时间')
+  if (own(settings, 'homeworkPageTimes')) requireValue(record(settings.homeworkPageTimes) &&
+    Object.entries(settings.homeworkPageTimes).every(([page, n]) => /^[1-9][0-9]{0,2}$/.test(page) && seconds(n)), '作业分页面时间')
   if (own(settings, 'displayLayout')) requireValue(['auto', 'desktop', 'classroom'].includes(settings.displayLayout), '显示场景')
   for (const key of ['theme', 'fontFamily', 'background', 'startupMode', 'startupWindowMode']) {
     if (own(settings, key)) requireValue(typeof settings[key] === 'string' && settings[key].length > 0, '设置')
@@ -83,6 +89,9 @@ export function parseBackup(input) {
     for (const key of ['members', 'rosters', 'schoolDays', 'activeDays', 'holidays']) {
       if (own(duty, key)) requireValue(Array.isArray(duty[key]), '值日名单')
     }
+    if (own(duty, 'cleaningChanges')) requireValue(validChanges(duty.cleaningChanges), '清洁调整记录')
+    if (own(duty, 'cleaningName')) requireValue(typeof duty.cleaningName === 'string' && duty.cleaningName.trim(), '清洁名单名称')
+    if (own(duty, 'cleaningSchool')) requireValue(typeof duty.cleaningSchool === 'boolean', '清洁在校日设置')
     if (own(duty, 'cleaningEnabled')) requireValue(typeof duty.cleaningEnabled === 'boolean', '清洁排班开关')
     if (own(duty, 'cleaningPlans')) requireValue(validCleaningPlans(duty.cleaningPlans), '清洁排班')
     for (const member of duty.members || []) requireValue(record(member) && typeof member.id === 'string' && typeof member.name === 'string', '成员名单')

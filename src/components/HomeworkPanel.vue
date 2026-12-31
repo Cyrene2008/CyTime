@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { homeworkPageMs } from '../services/homeworkTiming'
+import { homeworkDuration } from '../services/homeworkTiming'
 import { useContentStore } from '../stores/content'
 import { useSettingsStore } from '../stores/settings'
 import { chooseAndSaveFile } from '../services/desktop'
@@ -255,6 +255,7 @@ function setPage(next) {
   const from = panel ? panel.offsetHeight : 0
   page.value = target
   nextTick(() => {
+    if (listRef.value) listRef.value.scrollTop = 0
     const el = panelRef.value
     if (!el || !from || typeof el.animate !== 'function') return
     const to = el.offsetHeight
@@ -494,10 +495,9 @@ const visible = ref(!document.hidden)
 const updateVisibility = () => { visible.value = !document.hidden }
 const cycle = ref(0)
 const timedItems = computed(() => pages.value[page.value - 1] || [])
-const pageMs = computed(() => homeworkPageMs(timedItems.value,
-  settingsStore.settings.homeworkPageInterval, settingsStore.settings.homeworkCopySpeed))
+const pageMs = computed(() => homeworkDuration(timedItems.value, settingsStore.settings, page.value))
 const canRotate = computed(() => visuallyActive.value && visible.value && !drawing.value &&
-  !editorOpen.value && !historyOpen.value && pageCount.value > 1)
+  !editorOpen.value && !historyOpen.value && pageCount.value > 1 && pageMs.value > 0)
 
 // A stable scalar key keeps the one-second status refresh from restarting the timer.
 const pageKey = computed(() => JSON.stringify(timedItems.value.map(i => [i.id, i.subject, i.content])))
@@ -665,7 +665,7 @@ watch(subjectPresets, list => {
       <p v-if="!items.length" class="homework-empty">还没有布置作业</p>
     </div>
     <div v-if="pageCount > 1" class="homework-pager">
-      <div class="homework-pager-track" aria-hidden="true"><i v-if="canRotate" :key="cycle" :style="{ animationDuration: `${pageMs}ms` }"></i></div>
+      <div v-if="pageMs" class="homework-pager-track" aria-hidden="true"><i v-if="canRotate" :key="cycle" :style="{ animationDuration: `${pageMs}ms` }"></i></div>
       <div class="homework-pager-controls">
         <button type="button" class="micro-button" aria-label="上一页" @click="setPage(page - 1)">‹</button>
         <span>{{ page }} / {{ pageCount }}</span>
