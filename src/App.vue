@@ -4,6 +4,8 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import SettingsView from './views/SettingsView.vue'
 import { useTimeStore } from './stores/time'
 import { useSettingsStore } from './stores/settings'
+import { setDiagnosticsEnabled } from './utils/sentry'
+import { getTelemetryNoticeKind, markTelemetryNoticeSeen } from './utils/telemetryNotice'
 import { useContentStore } from './stores/content'
 import { useWeatherStore } from './stores/weather'
 import { useQuotesStore } from './stores/quotes'
@@ -30,6 +32,17 @@ const route = useRoute()
 const router = useRouter()
 const timeStore = useTimeStore()
 const settingsStore = useSettingsStore()
+const noticeKind = ref(getTelemetryNoticeKind({ hasExistingData: !settingsStore.isFreshInstall }))
+function dismissDiagnosticsNotice() {
+  markTelemetryNoticeSeen()
+  noticeKind.value = null
+}
+function disableDiagnosticsFromNotice() {
+  settingsStore.update({ diagnosticsEnabled: false })
+  setDiagnosticsEnabled(false)
+  markTelemetryNoticeSeen()
+  noticeKind.value = null
+}
 const contentStore = useContentStore()
 contentStore.recordSchoolDay()
 const weatherStore = useWeatherStore()
@@ -900,6 +913,7 @@ onUnmounted(() => {
       <div v-if="activeTaskCount && !settingsStore.examModeActive && !blackboardActive" ref="taskDock" class="task-docks" :class="['is-side', `task-docks-${taskSide}`, { 'is-compact': narrowLayout, 'is-marquee': taskOverflow }]"><div class="task-docks-track"><template v-for="copy in taskOverflow ? 2 : 1" :key="copy"><RouterLink v-for="task in timeStore.activeCountdowns" :key="`${copy}-${task.id}`" to="/countdown" class="task-widget task-widget-countdown" @click="timeStore.selectCountdown(task)"><span class="task-dot pink"></span><span>{{ task.label }}</span><strong>{{ formatDuration(countdownRemaining(task)) }}</strong></RouterLink><RouterLink v-for="task in timeStore.activeTimers" :key="`${copy}-${task.id}-timer`" to="/timer" class="task-widget task-widget-timer" @click="timeStore.selectTimer(task)"><span class="task-dot green"></span><span>{{ task.label }}</span><strong>{{ formatDuration(timeStore.timerElapsed(task)) }}</strong></RouterLink></template></div></div>
       <Transition name="notice"><div v-if="taskNotice" class="task-notice" role="status" aria-live="assertive">{{ taskNotice }}</div></Transition>
       <Transition name="pure-prompt"><div v-if="purePromptOpen" class="pure-prompt-layer" role="dialog" aria-modal="false" aria-label="纯净模式提示"><div class="pure-prompt-card"><h2>进入纯净模式？</h2><p>天气、作业板和语录会暂时收起，只留下安静的时间画面，适合考试、自习或投屏。进入后可随时退出。</p><div class="pure-prompt-actions"><button type="button" class="subtle-button" @click="closePurePrompt">暂不进入 ({{ purePromptSeconds }}s)</button><button type="button" class="save-button" @click="enterExamMode">进入</button></div></div></div></Transition>
+      <Transition name="pure-prompt"><div v-if="noticeKind && !isHomeworkWindow && route.path !== '/homework-manage'" class="telemetry-notice-layer" role="dialog" aria-modal="true" aria-labelledby="telemetry-notice-title"><div class="pure-prompt-card"><span class="telemetry-notice-kicker">诊断与隐私</span><h2 id="telemetry-notice-title">{{ noticeKind === 'upgrade' ? '一份关于诊断信息上报的小说明' : '欢迎使用，先和你说一声' }}</h2><p>{{ noticeKind === 'upgrade' ? '这个版本新增了匿名诊断信息上报（错误、低采样性能与活跃统计），默认开启，不包含名单、课表、作业与值日记录。' : '为了把昔时做得更稳、更顺手，默认会发送匿名的错误、低采样性能与活跃统计信息，不包含名单、课表、作业与值日记录。' }}</p><p class="telemetry-notice-hint">你可以随时在“设置 → 系统数据 → 诊断与隐私”里更改。</p><div class="pure-prompt-actions"><button type="button" class="subtle-button action-button" @click="disableDiagnosticsFromNotice">关闭诊断上报</button><button type="button" class="save-button action-button" @click="dismissDiagnosticsNotice">保持开启</button></div></div></div></Transition>
     </template>
     <Transition name="settings-overlay"><div v-if="isSettings" class="settings-overlay"><div class="settings-scrim" @click="closeSettings"></div><SettingsView :desktop-available="desktopAvailable" :initial-pane="settingsPane" @preview-pointer="pointerPreview = $event" @close="closeSettings" /></div></Transition>
     <div v-if="homeworkManageOpen" class="homework-float-layer" role="dialog" aria-modal="true" aria-label="悬浮作业板">
@@ -911,6 +925,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.telemetry-notice-layer { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.32); pointer-events: auto; }
+.telemetry-notice-layer .pure-prompt-card { width: min(540px, 100%); pointer-events: auto; }
+.telemetry-notice-kicker { display: inline-block; margin-bottom: 8px; color: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+.telemetry-notice-hint { margin-top: 8px !important; font-size: 11px !important; color: var(--text-muted) !important; }
 .important-days-trigger {
   display: flex;
   flex: 0 1 auto;

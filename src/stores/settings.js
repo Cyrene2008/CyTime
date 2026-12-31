@@ -5,6 +5,7 @@ import { createBatchedPersist } from '../services/persistence.js'
 import { defaultQuoteApiEndpoint, migrateQuoteSettings, normalizeQuoteEndpoint, quoteApiRevision } from '../services/quoteEndpoints.js'
 import { normalizeSwarmPages } from '../services/swarmScope.js'
 import { normalizeHomeworkPageSpeed } from '../services/homeworkTiming.js'
+import { reportError } from '../utils/errorReporting.js
 
 const STORAGE_KEY = 'cytime.settings.v2'
 
@@ -108,7 +109,8 @@ export const defaultSettings = {
   ccicEnabled: true,
   ccicPort: 0,
   ccicTransport: 'ws',
-  ccicHomeworkNotify: true
+  ccicHomeworkNotify: true,
+  diagnosticsEnabled: true
 }
 
 const cloneSettings = value => JSON.parse(JSON.stringify(value))
@@ -116,6 +118,7 @@ const cloneSettings = value => JSON.parse(JSON.stringify(value))
 function readStoredSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('cytime.settings.v1')
+    const hasStored = Boolean(raw || localStorage.getItem('cytime.content.v1') || localStorage.getItem('cytime.time-state.v1'))
     const parsed = JSON.parse(raw || '{}')
     const saved = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
     const base = cloneSettings(defaultSettings)
@@ -126,14 +129,15 @@ function readStoredSettings() {
     if (merged.swarmScope !== 'selected') merged.swarmScope = 'global'
     merged.swarmPages = normalizeSwarmPages(merged.swarmPages)
     if (typeof merged.swarmDisablePure !== 'boolean') merged.swarmDisablePure = base.swarmDisablePure
+    if (typeof merged.diagnosticsEnabled !== 'boolean') merged.diagnosticsEnabled = base.diagnosticsEnabled
     if (merged.startupMode === 'clock') merged.startupMode = 'time'
     if (!['time', 'countdown', 'timer'].includes(merged.startupMode)) merged.startupMode = 'time'
     if (!['auto', 'desktop', 'classroom'].includes(merged.displayLayout)) merged.displayLayout = 'auto'
     merged.homeworkPageSpeed = normalizeHomeworkPageSpeed(merged.homeworkPageSpeed)
     const migrated = Boolean(raw && (saved.quoteApiRevision !== quoteApiRevision || saved.quoteApiEndpoint !== merged.quoteApiEndpoint || 'quoteSources' in saved || 'quoteCloudSource' in saved))
-    return { settings: merged, migrated }
+    return { settings: merged, migrated, hasStored }
   } catch {
-    return { settings: cloneSettings(defaultSettings), migrated: false }
+    return { settings: cloneSettings(defaultSettings), migrated: false, hasStored: false }
   }
 }
 
@@ -217,10 +221,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const stored = readStoredSettings()
   const settings = reactive(stored.settings)
   const examModeActive = ref(false)
+  const isFreshInstall = ref(!stored.hasStored)
 
   const persist = createBatchedPersist(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-    persistDesktopValue(STORAGE_KEY, settings).catch(() => {})
+    persistDesktopValue(STORAGE_KEY, settings).catch(error => reportError(error, { tags: { source: 'storage_save', store: 'settings' } }))
   })
 
   function update(patch) {
@@ -247,5 +252,5 @@ export const useSettingsStore = defineStore('settings', () => {
   applyTheme(settings)
   if (stored.migrated) persist()
 
-  return { settings, examModeActive, setExamMode, update, reset, exportSettings }
+  return { settings, examModeActive, isFreshInstall, setExamMode, update, reset, exportSettings }
 })

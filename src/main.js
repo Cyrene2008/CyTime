@@ -1,4 +1,4 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import { FluentIcon, FluentSelect, FluentDatePicker, FluentTimePicker, FluentColorPicker, FluentToast } from 'vue-fluent-widgets'
@@ -11,8 +11,20 @@ import App from './App.vue'
 import ClockView from './views/ClockView.vue'
 import './styles/app.css'
 import './styles/display-layout.css'
+import { installEarlyErrorBuffer, reportError } from './utils/errorReporting.js'
+import { initSentry, setDiagnosticsEnabled } from './utils/sentry.js'
 
 addCollection(fluentIcons)
+installEarlyErrorBuffer()
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', event => {
+    const preloadError = event?.payload instanceof Error
+      ? event.payload
+      : new Error(event?.payload?.message || 'Failed to preload a code chunk')
+    reportError(preloadError, { tags: { source: 'vite_preload_error' } })
+  })
+}
 
 const isTauriRuntime = () => typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__ || window.__TAURI_METADATA__ || window.location?.hostname === 'tauri.localhost' || window.location?.protocol === 'tauri:')
 let desktopRuntime = isTauriRuntime()
@@ -48,7 +60,9 @@ async function hydrateDesktopStorage() {
         }
       }
     }
-  } catch {}
+  } catch (error) {
+    reportError(error, { tags: { source: 'desktop_storage_hydrate' } })
+  }
 }
 
 async function syncServiceWorker() {
@@ -79,7 +93,7 @@ async function syncServiceWorker() {
       window.setInterval(check, 10 * 60 * 1000)
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
       window.addEventListener('online', check)
-    }).catch(() => {})
+    }).catch(error => reportError(error, { tags: { source: 'service_worker_register' } }))
   }, { once: true })
 }
 
@@ -116,6 +130,8 @@ async function bootstrap() {
 
   const app = createApp(App, { desktopLaunch: desktopRuntime && !homeworkWindow }).use(pinia).use(router)
   for (const [name, component] of Object.entries({ FluentIcon, FluentSelect, FluentDatePicker, FluentTimePicker, FluentColorPicker, FluentToast })) app.component(name, component)
+  initSentry({ app, router, enabled: settingsStore.settings.diagnosticsEnabled !== false })
+  watch(() => settingsStore.settings.diagnosticsEnabled, value => setDiagnosticsEnabled(value !== false))
   await router.isReady()
   app.mount('#app')
 
@@ -124,4 +140,7 @@ async function bootstrap() {
   }
 }
 
-bootstrap()
+bootstrap().catch(error => {
+  reportError(error, { tags: { source: 'bootstrap' } })
+  console.error(error)
+})
