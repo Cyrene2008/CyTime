@@ -11,40 +11,21 @@ test('the three providers fall back in order on invalid data or HTTP failure', a
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const url = new URL(input)
     calls.push([url, options])
-    // 临时域名指向同一个上游，行为和主域名一致
-    const host = url.hostname.replace('.xn--8hvv1o.cn', '.cyrene.hk')
-    if (host === 'api.cyrene.hk') return Response.json({ value: ' ' })
-    if (host === 'quote.cyrene.hk') return new Response(null, { status: 503 })
+    if (url.hostname === 'api.cyrene.hk') return Response.json({ value: ' ' })
+    if (url.hostname === 'quote.cyrene.hk') return new Response(null, { status: 503 })
     return Response.json({ value: ' 懂得休息，才有余力前行。 ', author: ' 作者 ', from: '', category: ['崩铁', '幽默解压'] })
   })
 
   const quote = await fetchCloudQuote(undefined, ['崩铁', '幽默解压', '崩铁'])
   assert.deepEqual(quote, { text: '懂得休息，才有余力前行。', author: '作者', work: '', source: 'xishi', sourceName: '昔时' })
-  assert.deepEqual(calls.map(([url]) => url.hostname), ['api.cyrene.hk', 'quote.cyrene.hk', 'quote.xn--8hvv1o.cn', 'time.cyrene.hk'])
-  assert.deepEqual(calls.map(([url]) => url.pathname), ['/v1/quote', '/api/v1/quote', '/api/v1/quote', '/api/v1/quote'])
+  assert.deepEqual(calls.map(([url]) => url.hostname), ['api.cyrene.hk', 'quote.cyrene.hk', 'time.cyrene.hk'])
+  assert.deepEqual(calls.map(([url]) => url.pathname), ['/v1/quote', '/api/v1/quote', '/api/v1/quote'])
   assert.deepEqual(calls[0][0].searchParams.getAll('category'), ['崩铁'])
   assert.equal(calls[1][0].searchParams.get('category'), '崩铁,幽默解压')
   assert.equal(calls[1][0].searchParams.get('format'), 'json')
   assert.equal(calls[0][1].headers, undefined)
   assert.equal(calls[1][1].headers, undefined)
-  assert.equal(calls[2][1].headers, undefined)
-  assert.equal(new Headers(calls[3][1].headers).get('X-CyTime-Client'), 'cytime-v1')
-})
-
-test('a failed primary request falls back to its temporary 昔涟.cn host', async t => {
-  const calls = []
-  t.mock.method(globalThis, 'fetch', async input => {
-    const url = new URL(input)
-    calls.push(url)
-    if (url.hostname === 'api.cyrene.hk') throw new TypeError('Failed to fetch')
-    return Response.json({ value: '来自临时域名', category: ['崩铁'] })
-  })
-
-  const quote = await fetchCloudQuote(undefined, ['崩铁'])
-  assert.equal(quote.source, 'xishu')
-  assert.equal(quote.text, '来自临时域名')
-  assert.deepEqual(calls.map(url => url.hostname), ['api.cyrene.hk', 'api.xn--8hvv1o.cn'])
-  assert.deepEqual(calls.map(url => url.pathname), ['/v1/quote', '/v1/quote'])
+  assert.equal(new Headers(calls[2][1].headers).get('X-CyTime-Client'), 'cytime-v1')
 })
 
 test('xishu only receives the categories it actually supports', async t => {
@@ -80,13 +61,13 @@ test('fallback providers only receive the categories they support', async t => {
   t.mock.method(globalThis, 'fetch', async input => {
     const url = new URL(input)
     calls.push(url)
-    if (url.hostname === 'api.cyrene.hk' || url.hostname === 'api.xn--8hvv1o.cn') return new Response(null, { status: 503 })
+    if (url.hostname === 'api.cyrene.hk') return new Response(null, { status: 503 })
     return Response.json({ value: '中文', category: ['崩铁'] })
   })
 
   const quote = await fetchCloudQuote(undefined, ['崩铁', '英语'])
   assert.equal(quote.source, 'xiyan')
-  assert.equal(calls[2].searchParams.get('category'), '崩铁')
+  assert.equal(calls[1].searchParams.get('category'), '崩铁')
 })
 
 test('a quote outside the selected categories is rejected', async t => {
@@ -114,11 +95,8 @@ test('an old or offline xishu catalog falls back to its own built-in categories'
   assert.deepEqual(await fetchQuoteCatalog(), fallback)
   offline = true
   assert.deepEqual(await fetchQuoteCatalog(undefined, 'xishu'), fallback)
-  assert.deepEqual(calls.map(url => url.hostname), [
-    'api.cyrene.hk', 'api.xn--8hvv1o.cn', 'api.cyrene.hk', 'api.xn--8hvv1o.cn',
-    'api.cyrene.hk', 'api.xn--8hvv1o.cn', 'api.cyrene.hk', 'api.xn--8hvv1o.cn'
-  ])
-  assert.deepEqual(calls.map(url => url.pathname), ['/v1/quote/categories', '/v1/quote/categories', '/v1/quote/count', '/v1/quote/count', '/v1/quote/categories', '/v1/quote/categories', '/v1/quote/count', '/v1/quote/count'])
+  assert.deepEqual(calls.map(url => url.hostname), Array(4).fill('api.cyrene.hk'))
+  assert.deepEqual(calls.map(url => url.pathname), ['/v1/quote/categories', '/v1/quote/count', '/v1/quote/categories', '/v1/quote/count'])
 })
 
 test('xishu uses the published category list and counts in one request', async t => {
@@ -151,7 +129,7 @@ test('xishu can read a split catalog or its count document by itself', async t =
   assert.deepEqual(await fetchQuoteCatalog(), catalog)
   listAvailable = false
   assert.deepEqual(await fetchQuoteCatalog(), catalog)
-  assert.deepEqual(calls.map(url => url.hostname), ['api.cyrene.hk', 'api.cyrene.hk', 'api.cyrene.hk', 'api.xn--8hvv1o.cn', 'api.cyrene.hk'])
+  assert.deepEqual(calls.map(url => url.hostname), Array(4).fill('api.cyrene.hk'))
 })
 
 test('an alternate preference can try a newly added category on cold start', async t => {

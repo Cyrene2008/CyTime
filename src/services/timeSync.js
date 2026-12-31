@@ -10,19 +10,7 @@ export const timeSourceOptions = [
 
 const remoteSources = {
   cytime: async signal => {
-    const hosts = ['time.cyrene.hk', 'time.昔涟.cn']
-    let data
-    let lastError
-    for (const host of hosts) {
-      try {
-        data = await fetchJson(`https://${host}/api/v1/time`, signal)
-        break
-      } catch (error) {
-        if (signal?.aborted || error?.name === 'AbortError') throw error
-        lastError = error
-      }
-    }
-    if (!data) throw lastError || new Error('时间来源暂不可用')
+    const data = await fetchJson('https://time.cyrene.hk/api/v1/time', signal)
     const value = Number(data?.timestamp)
     if (!Number.isFinite(value) || value <= 0) throw new Error('时间来源暂不可用')
     return value
