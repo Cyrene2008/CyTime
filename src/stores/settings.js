@@ -5,7 +5,7 @@ import { createBatchedPersist } from '../services/persistence.js'
 import { defaultQuoteApiEndpoint, migrateQuoteSettings, normalizeQuoteEndpoint, quoteApiRevision } from '../services/quoteEndpoints.js'
 import { normalizeSwarmPages } from '../services/swarmScope.js'
 import { normalizeHomeworkPageSpeed } from '../services/homeworkTiming.js'
-import { reportError } from '../utils/errorReporting.js
+import { reportError } from '../utils/errorReporting.js'
 
 const STORAGE_KEY = 'cytime.settings.v2'
 
