@@ -165,6 +165,7 @@ function buildSentryOptions() {
   return {
     options: {
       dsn: configuredDsn,
+      ...(platform.runtime === 'web' ? { tunnel: '/sentry-tunnel' } : {}),
       release,
       dist,
       environment,
