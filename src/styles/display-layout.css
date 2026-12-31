@@ -148,7 +148,6 @@ html[data-font="wengfaluosi"] .clock-view { --clock-unit: 19px; --clock-stretch:
 .clock-boards :is(.homework-kicker, .blackboard-kicker) { font-size: calc(9px * var(--stage-read-scale, 1)); }
 .clock-boards :is(.homework-empty, .homework-add-button) { font-size: calc(12px * var(--stage-read-scale, 1)); }
 .clock-boards .homework-add-button { min-height: calc(32px * var(--stage-read-scale, 1)); }
-.clock-boards .homework-action { font-size: calc(10px * var(--stage-read-scale, 1)); }
 .clock-boards .blackboard-panel {
   --panel-blackboard-font: calc(var(--blackboard-font-scale, 1) * var(--stage-read-scale, 1));
 }

@@ -227,10 +227,9 @@ const pages = computed(() => {
 })
 const page = ref(1)
 const pageCount = computed(() => Math.max(1, pages.value.length))
-const visibleItems = computed(() => {
-  const slice = pages.value[page.value - 1] || []
-  return pinOngoing.value ? [...ongoingItems.value, ...slice] : slice
-})
+// Pinned entries are added only for display. When the full board pages, they are in pages already.
+const timedItems = computed(() => pages.value[page.value - 1] || [])
+const visibleItems = computed(() => pinOngoing.value ? [...ongoingItems.value, ...timedItems.value] : timedItems.value)
 
 watch(pageCount, value => { if (page.value > value) page.value = value })
 
@@ -493,9 +492,10 @@ const drawing = inject('cytimeDrawing', ref(false))
 const visible = ref(!document.hidden)
 const updateVisibility = () => { visible.value = !document.hidden }
 const cycle = ref(0)
-const timedItems = computed(() => pages.value[page.value - 1] || [])
-const pageMs = computed(() => homeworkPageMs(timedItems.value,
-  settingsStore.settings.homeworkPageInterval, settingsStore.settings.homeworkCopySpeed))
+const pageMs = computed(() => {
+  const { homeworkPageInterval, homeworkCopySpeed, homeworkPageSpeed } = settingsStore.settings
+  return homeworkPageMs(timedItems.value, homeworkPageInterval, homeworkCopySpeed, homeworkPageSpeed)
+})
 const canRotate = computed(() => visuallyActive.value && visible.value && !drawing.value &&
   !editorOpen.value && !historyOpen.value && pageCount.value > 1)
 
@@ -658,8 +658,8 @@ watch(subjectPresets, list => {
           <span class="homework-content" :title="item.content">{{ item.content }}</span>
         </span>
         <div class="homework-item-actions">
-          <button type="button" class="homework-action" :aria-label="`编辑${item.subject}作业`" @click="openEditor(item)"><FluentIcon icon="edit-20-regular" :width="13" /><span>编辑</span></button>
-          <button type="button" class="homework-remove" aria-label="删除作业" @click="contentStore.removeHomework(item, { toHistory: true, reason: 'manual' })">×</button>
+          <button type="button" class="homework-action" title="编辑作业" :aria-label="`编辑${item.subject}作业`" @click="openEditor(item)"><FluentIcon icon="edit-20-regular" :width="15" /></button>
+          <button type="button" class="homework-remove" title="删除作业" aria-label="删除作业" @click="contentStore.removeHomework(item, { toHistory: true, reason: 'manual' })">×</button>
         </div>
       </div>
       <p v-if="!items.length" class="homework-empty">还没有布置作业</p>
@@ -674,8 +674,8 @@ watch(subjectPresets, list => {
     </div>
     <div class="homework-footer"><button type="button" class="homework-add-button" @click="openEditor()">布置作业</button></div>
 
-    <Teleport to=".app-shell">
-      <div v-if="editorOpen" class="focus-dialog-layer" @click.self="closeEditor">
+    <Teleport v-if="editorOpen" to=".app-shell">
+      <div class="focus-dialog-layer" @click.self="closeEditor">
         <div class="focus-dialog homework-dialog surface-panel">
           <div class="dialog-heading">
             <div><span class="eyebrow">{{ templateOpen ? 'TEMPLATES' : 'HOMEWORK' }}</span><h2>{{ templateOpen ? '作业模板' : editingId ? '编辑作业' : '布置作业' }}</h2></div>
@@ -736,8 +736,8 @@ watch(subjectPresets, list => {
       </div>
     </Teleport>
 
-    <Teleport to=".app-shell">
-      <div v-if="historyOpen" class="focus-dialog-layer" @click.self="historyOpen = false">
+    <Teleport v-if="historyOpen" to=".app-shell">
+      <div class="focus-dialog-layer" @click.self="historyOpen = false">
         <div class="focus-dialog homework-history-dialog surface-panel">
           <div class="dialog-heading"><div><span class="eyebrow">HISTORY</span><h2>布置历史</h2></div><button type="button" class="dialog-close" aria-label="关闭历史" @click="historyOpen = false"><FluentIcon icon="dismiss-20-regular" :width="18" /></button></div>
           <div class="homework-history-content">

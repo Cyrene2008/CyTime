@@ -4,6 +4,7 @@ import { persistDesktopValue } from '../services/desktop.js'
 import { createBatchedPersist } from '../services/persistence.js'
 import { defaultQuoteApiEndpoint, migrateQuoteSettings, normalizeQuoteEndpoint, quoteApiRevision } from '../services/quoteEndpoints.js'
 import { normalizeSwarmPages } from '../services/swarmScope.js'
+import { normalizeHomeworkPageSpeed } from '../services/homeworkTiming.js'
 
 const STORAGE_KEY = 'cytime.settings.v2'
 
@@ -79,6 +80,7 @@ export const defaultSettings = {
   homeworkOffsetX: 0,
   homeworkPageInterval: 10,
   homeworkCopySpeed: 30,
+  homeworkPageSpeed: 'standard',
   uiScale: 100,
   timeSyncEnabled: true,
   timeSyncSource: 'system',
@@ -127,6 +129,7 @@ function readStoredSettings() {
     if (merged.startupMode === 'clock') merged.startupMode = 'time'
     if (!['time', 'countdown', 'timer'].includes(merged.startupMode)) merged.startupMode = 'time'
     if (!['auto', 'desktop', 'classroom'].includes(merged.displayLayout)) merged.displayLayout = 'auto'
+    merged.homeworkPageSpeed = normalizeHomeworkPageSpeed(merged.homeworkPageSpeed)
     const migrated = Boolean(raw && (saved.quoteApiRevision !== quoteApiRevision || saved.quoteApiEndpoint !== merged.quoteApiEndpoint || 'quoteSources' in saved || 'quoteCloudSource' in saved))
     return { settings: merged, migrated }
   } catch {

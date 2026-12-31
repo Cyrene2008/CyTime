@@ -70,17 +70,29 @@ test('navigation respects page opt-outs and pure mode', () => {
 })
 test('copy time includes the subject, ignores whitespace and counts supplementary characters once', () => {
   const item = { subject: '数学', content: '复习 \n 第 1 课 𠮷' }
-  assert.equal(homeworkPageMs([item]), 24000)
-  assert.equal(homeworkPageMs([item], 10, 60), 12000)
+  assert.equal(homeworkPageMs([item]), 13000)
+  assert.equal(homeworkPageMs([item], 3, 60), 7000)
   assert.equal(homeworkPageMs([item], 30, 60), 30000)
+})
+test('page speed scales the time to copy once and defaults to standard for old or invalid settings', () => {
+  const page = [{ content: '字'.repeat(50) }]
+  assert.equal(homeworkPageMs(page), 80000)
+  assert.equal(homeworkPageMs(page, 10, 30, 'standard'), 80000)
+  assert.equal(homeworkPageMs(page, 10, 30, 'fast'), 56000)
+  assert.equal(homeworkPageMs(page, 10, 30, 'slow'), 100000)
+  assert.equal(homeworkPageMs(page, 10, 30, 'unknown'), 80000)
+})
+test('round up once per page after applying each minimum, even at fast speed', () => {
+  const item = { content: '一二三四五六七' }
+  assert.equal(homeworkPageMs([item, item]), 23000)
+  assert.equal(homeworkPageMs([item, { content: '字'.repeat(25) }], 10, 30, 'fast'), 38000)
 })
 test('a short final page has a floor and three entries get three separate allowances', () => {
   const short = { subject: '英', content: 'P5' }
   assert.equal(homeworkPageMs([short]), 10000)
   assert.equal(homeworkPageMs([short, short, short]), 30000)
   assert.equal(homeworkPageMs([]), 0)
-  assert.equal(homeworkPageMs([short], -1, 0), 9000)
-  assert.equal(homeworkPageMs([{ content: '字'.repeat(100) }]), 300000)
+  assert.equal(homeworkPageMs([short], -1, 0), 5000)
 })
 test('startup watchdog counts rendered frames, has an outer limit and cleans up on cancellation', () => {
   let tick, timeout, revealed = 0

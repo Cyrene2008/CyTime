@@ -5,6 +5,7 @@ import { fetchQuoteCatalog, readQuoteFile } from '../services/quotes'
 import { getPlatform } from '../services/platform'
 import { checkDesktopUpdate, downloadDesktopUpdate, isDesktop as detectDesktop, setDesktopAutostart, setDesktopUriRegistration } from '../services/desktop'
 import { fetchNetworkTime, timeSourceOptions } from '../services/timeSync'
+import { homeworkCopyTimePercent } from '../services/homeworkTiming'
 import { useSettingsStore } from '../stores/settings'
 import { ccicClient } from '../services/ccic'
 import { downloadPlugin, savePluginFile } from '../utils/ccicPlugin'
@@ -86,7 +87,7 @@ const startupModeOptions = [{ value: 'time', label: '时钟' }, { value: 'countd
 const fontOptions = [{ value: 'wengfaluosi', label: '翁法罗斯（默认）' }, { value: 'system', label: '系统字体' }, { value: 'mono', label: '等宽数字' }, { value: 'serif', label: '衬线数字' }]
 const backgroundOptions = [{ value: 'mica', label: '柔光' }, { value: 'acrylic', label: '渐变' }, { value: 'solid', label: '纯色' }]
 const animationOptions = [{ value: 'typewriter', label: '自然打字' }, { value: 'crossfade', label: '平滑显示' }, { value: 'none', label: '直接显示' }]
-const typeSpeedOptions = [{ value: 'slow', label: '慢速' }, { value: 'standard', label: '标准' }, { value: 'fast', label: '快速' }]
+const speedOptions = [{ value: 'slow', label: '慢速' }, { value: 'standard', label: '标准' }, { value: 'fast', label: '快速' }]
 const weekdayOptions = [{ value: 1, label: '周一' }, { value: 2, label: '周二' }, { value: 3, label: '周三' }, { value: 4, label: '周四' }, { value: 5, label: '周五' }, { value: 6, label: '周六' }, { value: 0, label: '周日' }]
 const weekTypeOptions = Object.entries(scheduleWeekTypes).map(([value, label]) => ({ value, label }))
 function nameLessonPicker(element, { value }) {
@@ -709,7 +710,8 @@ onBeforeUnmount(() => {
           <section class="setting-card"><h3>状态栏</h3><label class="range-control">整体缩放 <strong>{{ draft.statusDockScale }}%</strong><input v-model.number="draft.statusDockScale" type="range" min="60" max="150" step="5" /></label><label class="range-control">垂直位置 <strong>{{ draft.statusDockOffsetY }}px</strong><input v-model.number="draft.statusDockOffsetY" type="range" min="0" max="240" step="2" /></label></section>
           <section class="setting-card"><h3>作业板</h3><label class="range-control">面板宽度 <strong>{{ draft.homeworkWidth }}px</strong><input v-model.number="draft.homeworkWidth" type="range" min="200" max="520" step="10" /></label><label class="range-control">贴边偏移 <strong>{{ draft.homeworkOffsetX }}px</strong><input v-model.number="draft.homeworkOffsetX" type="range" min="0" max="240" step="4" /></label><label class="range-control">每条最短停留 <strong>{{ draft.homeworkPageInterval }} 秒</strong><input v-model.number="draft.homeworkPageInterval" type="range" min="3" max="60" step="1" /></label>
             <label class="range-control">抄写速度 <strong>{{ draft.homeworkCopySpeed }} 字/分钟</strong><input v-model.number="draft.homeworkCopySpeed" type="range" min="10" max="60" step="1" /></label>
-            <p>逐条估算抄写科目和正文 1.5 遍的时间，取每条的估算值与最短停留时间中较长者，再按页相加。固定显示的作业不重复计时。只有一页时保持显示。</p>
+            <label class="setting-select-label">自动翻页速度<FluentSelect v-model="draft.homeworkPageSpeed" :options="speedOptions" /></label>
+            <p>每条按抄完科目和正文所需时间的 {{ homeworkCopyTimePercent[draft.homeworkPageSpeed] }}% 计时，至少停留 {{ draft.homeworkPageInterval }} 秒。每页只累加随页切换的作业，固定显示的作业不计时。只有一页时不翻页。</p>
           </section>
           <section class="setting-card"><h3>小黑板</h3><label class="range-control">面板宽度 <strong>{{ draft.blackboardWidth }}px</strong><input v-model.number="draft.blackboardWidth" type="range" min="200" max="520" step="10" /></label></section>
         </template>
@@ -732,7 +734,7 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="activePane === 'refresh'"><span class="settings-kicker">内容语录</span><h2>自动轮换</h2><p class="settings-lead">设置语录更换间隔。</p><section class="setting-card"><div class="setting-row"><div><h3>自动更换语录</h3></div><button type="button" class="switch" :class="{ on: draft.quoteRotation }" @click="draft.quoteRotation = !draft.quoteRotation"><i></i></button></div><label class="range-control">轮换间隔 <strong>{{ draft.quoteInterval }} 秒</strong><input v-model.number="draft.quoteInterval" type="range" min="30" max="1800" step="30" /></label></section></template>
-        <template v-else-if="activePane === 'effects'"><span class="settings-kicker">内容语录</span><h2>语录样式</h2><p class="settings-lead">选择语录显示方式。</p><section class="setting-card"><label class="setting-select-label">显示动画<FluentSelect v-model="draft.quoteAnimation" :options="animationOptions" /></label><label class="setting-select-label">打字速度<FluentSelect v-model="draft.quoteTypeSpeed" :options="typeSpeedOptions" /></label></section></template>
+        <template v-else-if="activePane === 'effects'"><span class="settings-kicker">内容语录</span><h2>语录样式</h2><p class="settings-lead">选择语录显示方式。</p><section class="setting-card"><label class="setting-select-label">显示动画<FluentSelect v-model="draft.quoteAnimation" :options="animationOptions" /></label><label class="setting-select-label">打字速度<FluentSelect v-model="draft.quoteTypeSpeed" :options="speedOptions" /></label></section></template>
         <template v-else-if="activePane === 'channels'"><span class="settings-kicker">内容语录</span><h2>语录来源</h2><p class="settings-lead">选择内容来源和出现比重。</p><LocalQuoteSourcePanel :draft="draft" :content="contentStore.content" @manage="openQuoteManager" /><QuoteSourcePanel :draft="draft" @configure="openQuoteConfig" /></template>
 
         <template v-else-if="activePane === 'calibration'"><span class="settings-kicker">系统数据</span><h2>时间校准</h2><p class="settings-lead">选择时间来源或手动校准。</p><section class="setting-card"><div class="setting-row"><div><h3>自动校时</h3><p>定期校准显示时间。</p><small v-if="timeSyncMessage" class="inline-status">{{ timeSyncMessage }}</small></div><button type="button" class="switch" :class="{ on: draft.timeSyncEnabled && draft.timeSyncSource !== 'system' }" @click="toggleAutoTimeSync"><i></i></button></div><label class="setting-select-label">时间来源<FluentSelect v-model="draft.timeSyncSource" :options="timeSourceOptions" /></label><label class="range-control">校时间隔 <strong>{{ draft.timeSyncInterval }} 分钟</strong><input v-model.number="draft.timeSyncInterval" type="range" min="5" max="360" step="5" /></label><div class="weather-refresh-row"><span>手动校准</span><button type="button" class="subtle-button" @click="syncTimeNow">立即校时</button></div></section></template>
