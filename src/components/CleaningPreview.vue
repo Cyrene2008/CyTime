@@ -51,7 +51,8 @@ async function exportWeek() {
     </div>
     <div class="duty-preview-toolbar">
       <button type="button" class="micro-button icon-only" aria-label="上一周" :disabled="!monday || monday <= first" @click="selected = dateAdd(monday, -7)"><FluentIcon icon="chevron-left-20-regular" :width="14" /></button>
-      <FluentDatePicker v-model="selected" aria-label="查看日期所在周" placeholder="选择日期" />
+      <FluentCalendarDatePicker :model-value="selected" @update:model-value="selected = $event || selected"
+        class="compact-date" label="查看日期所在周" placeholder="选择日期" />
       <button type="button" class="micro-button icon-only" aria-label="下一周" :disabled="!monday || !dateAdd(monday, 7)" @click="selected = dateAdd(monday, 7)"><FluentIcon icon="chevron-right-20-regular" :width="14" /></button>
       <button type="button" class="subtle-button" @click="selected = today">本周</button>
     </div>

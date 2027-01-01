@@ -463,14 +463,19 @@ function saveHomework() {
   const hasDueTime = !!dueTime.value
   if (hasStartDate && !hasDueDate && !hasDueTime) { formError.value = '请补全截止日期'; return }
   if (hasDueDate && !hasStartDate && !hasStartTime) { formError.value = '请补全开始日期'; return }
-  if (hasStartTime && !hasStartDate) startDate.value = todayDate()
-  if (hasDueTime && !hasDueDate) dueDate.value = todayDate()
+  const today = todayDate()
+  const startAt = buildStamp(startDate.value || (hasStartTime ? today : ''), startTime.value, '00:00')
+  const dueAt = buildStamp(dueDate.value || (hasDueTime ? today : ''), dueTime.value, '23:59')
+  if (startAt && dueAt && stampToMs(dueAt) < stampToMs(startAt)) {
+    formError.value = '截止时间不能早于开始时间'
+    return
+  }
   const subjectName = subjectChoice.value === CUSTOM_SUBJECT ? customSubject.value.trim() : subjectChoice.value
   const payload = {
     subject: subjectName || '其他',
     content: content.value,
-    startAt: buildStamp(startDate.value, startTime.value, '00:00'),
-    dueAt: buildStamp(dueDate.value, dueTime.value, '23:59')
+    startAt,
+    dueAt
   }
   if (editingId.value) {
     const item = items.value.find(entry => entry.id === editingId.value)
@@ -691,8 +696,21 @@ watch(subjectPresets, list => {
               <label v-if="subjectChoice === CUSTOM_SUBJECT" class="dialog-label">自定义科目<input v-model="customSubject" placeholder="例如：信息技术" /></label>
               <label class="dialog-label">作业内容<textarea v-model="content" rows="4" placeholder="例如：完成练习册第 12 页"></textarea></label>
               <div class="homework-time-grid">
-                <div class="dialog-label">开始时间<div class="homework-time-row"><FluentDatePicker v-model="startDate" placeholder="日期" /><FluentTimePicker v-model="startTime" placeholder="时间" /></div></div>
-                <div class="dialog-label">截止时间<div class="homework-time-row"><FluentDatePicker v-model="dueDate" placeholder="日期" /><FluentTimePicker v-model="dueTime" placeholder="时间" /></div></div>
+                <!-- Reselecting a date emits ''. A time without its date would silently move to today. -->
+                <div class="dialog-label">开始时间
+                  <div class="homework-time-row">
+                    <FluentCalendarDatePicker :model-value="startDate" @update:model-value="startDate = $event || startDate"
+                      class="compact-date" label="作业开始日期" placeholder="日期" />
+                    <FluentTimePicker v-model="startTime" placeholder="时间" />
+                  </div>
+                </div>
+                <div class="dialog-label">截止时间
+                  <div class="homework-time-row">
+                    <FluentCalendarDatePicker :model-value="dueDate" @update:model-value="dueDate = $event || dueDate"
+                      class="compact-date" label="作业截止日期" placeholder="日期" />
+                    <FluentTimePicker v-model="dueTime" placeholder="时间" />
+                  </div>
+                </div>
               </div>
               <p class="homework-hint">只填时间时按今天计算。</p>
               <p v-if="formError" class="field-error">{{ formError }}</p>

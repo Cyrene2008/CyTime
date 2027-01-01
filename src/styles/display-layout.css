@@ -120,19 +120,12 @@ html[data-font="wengfaluosi"] .clock-view { --clock-unit: 19px; --clock-stretch:
   height: auto;
 }
 .app-shell[data-effective-layout="classroom"] .status-dock {
-  width: min(calc(940px * var(--stage-read-scale)), calc(100% - 2 * var(--stage-gutter)));
+  max-width: calc(100% - 2 * var(--stage-gutter));
   min-height: calc(38px * var(--stage-read-scale));
   font-size: calc(12px * var(--stage-read-scale));
 }
-.status-progress { height: calc(24px * var(--stage-read-scale, 1)); }
-.status-weather strong { font-size: calc(var(--status-weather-font-size, 15px) * var(--stage-read-scale, 1)); }
-.status-progress > span, .status-exam > span { color: var(--status-text-color, var(--text-secondary)); }
-.status-weather span, .status-progress > strong {
-  color: var(--status-text-color, var(--text-muted));
-  font-size: calc(10px * var(--stage-read-scale, 1));
-}
+.status-dock > .status-progress, .status-exam > span { color: var(--status-text-color, var(--text-secondary)); }
 .status-exam > strong { font-size: calc(17px * var(--stage-read-scale, 1)); }
-.status-weather .fluent-icon { width: calc(18px * var(--stage-read-scale, 1)); height: auto; }
 
 .clock-boards .homework-panel {
   --panel-homework-font: calc(var(--homework-font-size, 13px) * var(--stage-read-scale, 1));

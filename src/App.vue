@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { FluentMaterialBackdrop } from 'vue-fluent-widgets'
 import SettingsView from './views/SettingsView.vue'
 import { useTimeStore } from './stores/time'
 import { useSettingsStore } from './stores/settings'
@@ -18,8 +19,15 @@ import { dialogActivityKey } from './composables/useDialogActivity'
 import { swarmMotionQuery, useSwarmEffects } from './composables/useSwarmEffects'
 import { allowsSwarmSurface } from './services/swarmScope'
 import HomeworkPanel from './components/HomeworkPanel.vue'
+import DayProgress from './components/DayProgress.vue'
+import BreakStatus from './components/BreakStatus.vue'
+import WeatherReadout from './components/WeatherReadout.vue'
+import WeatherDetails from './components/WeatherDetails.vue'
+import OverlaySurface from './components/OverlaySurface.vue'
+import { useLessonStatus } from './composables/useLessonStatus'
+import { useDockWidth } from './composables/useDockWidth'
 import { fetchNetworkTime } from './services/timeSync'
-import { locateWeatherCity } from './services/weather'
+import { locateWeatherCity, weatherForecast, weatherNumber, weatherSlides } from './services/weather'
 import { localDateStr } from './services/duty'
 import { groupImportantDays, importantDayPreviews, importantDayStatus } from './services/importantDays'
 import { ccicClient } from './services/ccic'
@@ -30,6 +38,16 @@ const route = useRoute()
 const router = useRouter()
 const timeStore = useTimeStore()
 const settingsStore = useSettingsStore()
+provide('theme', computed(() => settingsStore.settings.theme.startsWith('dark') ? 'dark' : 'light'))
+// Classroom displays often lose window focus while a teacher uses another app.
+const mica = {
+  type: 'mica', active: true, wallpaper: 'var(--cytime-wallpaper)',
+  tintColor: 'var(--bg-base)', fallbackColor: 'var(--bg-base)', blurAmount: 24
+}
+const navGlass = {
+  type: 'liquid-glass', refractionStrength: 5, dispersion: false, pointerTracking: false,
+  tintColor: 'var(--bg-card-solid)', fallbackColor: 'var(--bg-card-solid)', tintOpacity: 0.55
+}
 const contentStore = useContentStore()
 contentStore.recordSchoolDay()
 const weatherStore = useWeatherStore()
@@ -87,6 +105,8 @@ provide('cytimeDrawing', swarmLayout)
 const currentSecond = computed(() => Math.floor(timeStore.now / 1000))
 const currentDate = computed(() => new Date(currentSecond.value * 1000))
 const currentDay = computed(() => localDateStr(currentDate.value))
+const { currentLesson, breakCountdown } = useLessonStatus(currentDate)
+const showBreak = computed(() => settingsStore.settings.showBreakCountdown && Boolean(currentLesson.value || breakCountdown.value))
 const progress = computed(() => dayProgress(currentDate.value))
 const importantDays = computed(() => groupImportantDays(contentStore.content.importantDays, currentDay.value))
 const upcomingDays = computed(() => importantDayPreviews(importantDays.value.upcoming))
@@ -108,8 +128,39 @@ function openImportantDays() {
   restoreImportantDaysFocus = true
   openSettings('countdown')
 }
-const weatherTemperature = computed(() => weatherStore.current?.temperature?.value ?? '--')
-const weatherStatus = computed(() => weatherStore.current ? weatherStore.currentLabel : (weatherStore.error || '天气同步中'))
+const weatherOpen = ref(false)
+const weatherTrigger = ref(null)
+const weatherIndex = ref(0)
+const forecastMinute = computed(() => Math.floor(currentSecond.value / 60))
+const forecast = computed(() => weatherForecast(weatherStore.data, new Date(forecastMinute.value * 60000)))
+const weatherPages = computed(() => {
+  const current = weatherStore.current
+  const temperature = weatherNumber(current?.temperature?.value)
+  const live = {
+    period: '现在',
+    temperature: temperature === null ? '—' : `${temperature}°`,
+    code: current?.weather,
+    condition: current ? weatherStore.currentLabel : (weatherStore.error || '天气同步中'),
+    trend: settingsStore.settings.showWeatherTrend ? forecast.value.trend : ''
+  }
+  return settingsStore.settings.rotateWeather ? weatherSlides(live, forecast.value) : [live]
+})
+const weatherPage = computed(() => weatherPages.value[weatherIndex.value] || weatherPages.value[0])
+const weatherLabel = computed(() => {
+  const { period, temperature, condition, trend } = weatherPage.value
+  return [settingsStore.settings.weatherCityName, period, temperature, condition, trend, '查看天气预报'].filter(Boolean).join('，')
+})
+watch([weatherTrigger, () => weatherPages.value.length > 1, () => settingsStore.settings.weatherRotationSeconds,
+  () => settingsStore.settings.weatherCityNum], ([trigger, rotating, seconds], _, onCleanup) => {
+  weatherIndex.value = 0
+  if (!trigger || !rotating) return
+  const interval = Math.max(5, Math.min(30, Number(seconds) || 8))
+  const timer = window.setInterval(() => {
+    if (document.hidden || modalOpen.value || desktopMini.value) return
+    weatherIndex.value = (weatherIndex.value + 1) % weatherPages.value.length
+  }, interval * 1000)
+  onCleanup(() => window.clearInterval(timer))
+})
 const taskNotice = ref('')
 const taskDock = ref(null)
 const taskOverflow = ref(false)
@@ -154,6 +205,15 @@ const uiScale = computed(() => Math.max(.5, Math.min(2, Number(settingsStore.set
 const stageWidth = computed(() => viewport.value.width / uiScale.value)
 const stageHeight = computed(() => viewport.value.height / uiScale.value)
 const narrowLayout = computed(() => stageWidth.value <= 850)
+const compactFooter = computed(() => stageWidth.value <= 620)
+// On small screens let the widest forecast size the shared grid cell once.
+// The live page repeats in the rotation, but needs only one grid item.
+const weatherReadouts = computed(() => compactFooter.value ? [...new Set(weatherPages.value)] : [weatherPage.value])
+useDockWidth(statusDockRef, [
+  importantDaysLabel, weatherLabel, () => Math.round(progress.value),
+  () => showBreak.value ? breakCountdown.value.length || 'lesson' : null
+])
+useDockWidth(weatherTrigger, weatherLabel)
 const displayLayout = computed(() => settingsStore.settings.displayLayout || 'auto')
 const classroomLayout = computed(() => {
   if (desktopMini.value || displayLayout.value === 'desktop') return false
@@ -227,7 +287,7 @@ function syncContentSafeTop() {
   const bottomOf = shellBottomOf(shell)
   if (statusDockRef.value) {
     const dockWidth = statusDockRef.value.offsetWidth
-    const maxScale = dockWidth > 0 ? shell.offsetWidth / dockWidth : 1
+    const maxScale = dockWidth > 0 ? (shell.offsetWidth - 16) / dockWidth : 1
     const userScale = (Number(settingsStore.settings.statusDockScale) || 100) / 100
     shell.style.setProperty('--status-dock-scale', String(Math.min(userScale, maxScale)))
   }
@@ -694,8 +754,9 @@ async function initializeDesktopWindow() {  // Dedicated homework window must no
   else stopDesktopBridge = stop
 }
 
-watch(() => [settingsStore.settings.weatherCityNum, settingsStore.settings.showWeather], ([cityNum, visible]) => {
-  if (visible) weatherStore.refresh(cityNum, true)
+watch([() => settingsStore.settings.weatherCityNum, () => settingsStore.settings.showWeather, isSettings], ([cityNum, visible, editing]) => {
+  // Settings can preview another city. Always switch back to the saved city before showing the dock.
+  if (visible && !editing) weatherStore.refresh(cityNum)
 })
 watch(() => settingsStore.settings.preventSleep, syncWakeLock)
 watch(() => [settingsStore.settings.timeSyncEnabled, settingsStore.settings.timeSyncSource, settingsStore.settings.timeSyncInterval], () => {
@@ -734,7 +795,7 @@ onMounted(async () => {
     const trigger = importantDaysTrigger.value
     if (upcomingDays.value.length > 1 && trigger && !trigger.matches(':hover, :focus-visible')) dayRotation.value = (dayRotation.value + 1) % upcomingDays.value.length
   }, 15000)
-  weatherTimer = window.setInterval(() => { if (settingsStore.settings.showWeather) weatherStore.refresh(settingsStore.settings.weatherCityNum, true) }, 30 * 60 * 1000)
+  weatherTimer = window.setInterval(() => { if (!isSettings.value && settingsStore.settings.showWeather) weatherStore.refresh(settingsStore.settings.weatherCityNum, true) }, 30 * 60 * 1000)
   showControlsHandler = event => {
     if (event?.key === 'Escape' && fullscreenActive.value && !overlayOpen.value) {
       event.preventDefault()
@@ -795,7 +856,7 @@ onMounted(async () => {
   window.addEventListener('resize', syncViewport)
   syncViewport()
   disposePopupFit = installPopupFit()
-  stopSafeAreaWatch = watch([isSettings, () => route.path, compactBoards, stageReadScale, () => settingsStore.examModeActive, () => settingsStore.settings.statusDockScale, () => settingsStore.settings.statusDockOffsetY, uiScale], async () => {
+  stopSafeAreaWatch = watch([isSettings, () => route.path, compactBoards, stageReadScale, fullscreenActive, () => settingsStore.examModeActive, () => settingsStore.settings.statusDockScale, () => settingsStore.settings.statusDockOffsetY, uiScale], async () => {
     await nextTick()
     observeSafeAreas()
   })
@@ -873,10 +934,18 @@ onUnmounted(() => {
 <template>
   <div class="app-root" :class="{ 'swarm-layout': swarmLayout, 'is-desktop': desktopAvailable, 'titlebar-hidden': desktopAvailable && fullscreenActive }">
     <div v-if="desktopAvailable" class="app-titlebar" role="banner" @pointerdown="titlebarPointerDown"><div class="app-titlebar-drag"><span>CyTime 昔时时钟</span></div><div class="app-titlebar-controls"><button v-if="!desktopMini" type="button" aria-label="最小化" @pointerdown.stop @click="minimizeWindow"><FluentIcon icon="subtract-16-regular" :width="16" /></button><button type="button" aria-label="最大化或解锁 Mini 模式" @pointerdown.stop @click="maximizeWindow"><FluentIcon icon="maximize-16-regular" :width="16" /></button><button type="button" aria-label="关闭窗口" @pointerdown.stop @click="closeWindow"><FluentIcon icon="dismiss-16-regular" :width="16" /></button></div></div>
-    <div class="app-shell" ref="shellRef" :inert="launchSettling" :class="{ 'settings-shell': isSettings, 'controls-hidden': controlsHidden, 'exam-mode': settingsStore.examModeActive, 'mini-mode': desktopMini, 'classroom-route': isClassroom, 'with-compact-boards': compactClock, 'short-stage': stageHeight < 700, 'compact-footer': stageWidth <= 620, [`window-mode-${desktopWindowMode}`]: desktopAvailable }" :data-display-layout="displayLayout" :data-effective-layout="classroomLayout ? 'classroom' : 'desktop'" :style="{ '--stage-read-scale': stageReadScale }">
+    <div class="app-shell" ref="shellRef" :inert="launchSettling" :class="{ 'settings-shell': isSettings, 'controls-hidden': controlsHidden, 'exam-mode': settingsStore.examModeActive, 'mini-mode': desktopMini, 'classroom-route': isClassroom, 'with-compact-boards': compactClock, 'short-stage': stageHeight < 700, 'compact-footer': compactFooter, [`window-mode-${desktopWindowMode}`]: desktopAvailable }" :data-display-layout="displayLayout" :data-effective-layout="classroomLayout ? 'classroom' : 'desktop'" :style="{ '--stage-read-scale': stageReadScale }">
+    <FluentMaterialBackdrop v-if="settingsStore.settings.background === 'mica' && !isHomeworkWindow"
+      class="stage-material" :material="mica" aria-hidden="true" data-swarm-ignore />
     <header v-if="!isSettings && !settingsStore.examModeActive" ref="statusDockRef" class="status-dock" aria-label="状态信息" :data-swarm-persist="preserveSwarmChrome ? '' : null">
-      <div v-if="settingsStore.settings.showWeather" class="status-weather"><strong>{{ weatherTemperature }}°</strong><FluentIcon icon="weather-partly-cloudy-day-20-regular" :width="18" /><span>{{ weatherStatus }}</span></div>
-      <div v-if="settingsStore.settings.showDayProgress" class="status-progress"><span>今日进度</span><div class="status-progress-bar"><i :style="{ width: `${progress}%` }"></i></div><strong>{{ progress.toFixed(0) }}%</strong></div>
+      <button v-if="settingsStore.settings.showWeather" ref="weatherTrigger" type="button" class="status-weather" aria-haspopup="dialog"
+        :aria-label="weatherLabel" :title="weatherLabel" @click="weatherOpen = true">
+        <WeatherReadout v-for="page in weatherReadouts" :key="page.period" :aria-hidden="page !== weatherPage"
+          :period="weatherPages.length > 1 ? page.period : ''" :temperature="page.temperature"
+          :code="page.code" :condition="page.condition" :trend="narrowLayout ? '' : page.trend" />
+      </button>
+      <BreakStatus v-if="showBreak" :countdown="breakCountdown" />
+      <DayProgress v-if="settingsStore.settings.showDayProgress" :progress="progress" />
       <button v-if="settingsStore.settings.showImportantDays" ref="importantDaysTrigger" type="button" class="important-days-trigger" :aria-label="importantDaysLabel" :title="importantDaysLabel" @click="openImportantDays">
         <FluentIcon icon="calendar-20-regular" :width="16" />
         <span>{{ featuredDay?.name || '重要日' }}</span>
@@ -884,7 +953,10 @@ onUnmounted(() => {
         <small v-else>{{ importantDays.past.length ? '暂无倒计时' : '未添加' }}</small>
       </button>
     </header>
+    <WeatherDetails v-if="weatherOpen" :forecast="forecast" @close="weatherOpen = false" />
     <nav v-if="!isSettings" ref="navRef" class="mode-nav" aria-label="模式切换" :data-swarm-persist="preserveSwarmChrome ? '' : null">
+      <FluentMaterialBackdrop v-if="settingsStore.settings.background !== 'solid' && !settingsStore.settings.immersiveMode && !settingsStore.examModeActive && !isHomeworkWindow"
+        class="stage-material" :material="navGlass" radius="10px" aria-hidden="true" data-swarm-ignore />
       <RouterLink v-for="item in visibleNavItems" :key="item.path" :to="item.path" :class="{ active: isNavActive(item.path) }" :aria-current="isNavActive(item.path) ? 'page' : undefined"><FluentIcon :icon="item.icon" :width="17" /><span>{{ item.label }}</span></RouterLink>
     </nav>
     <main class="clock-stage" :inert="isSettings" data-swarm-pageview><RouterView v-slot="{ Component }"><Transition name="page" mode="out-in"><KeepAlive include="ClassroomView"><component :is="Component" /></KeepAlive></Transition></RouterView></main>
@@ -899,7 +971,18 @@ onUnmounted(() => {
       </div>
       <div v-if="activeTaskCount && !settingsStore.examModeActive && !blackboardActive" ref="taskDock" class="task-docks" :class="['is-side', `task-docks-${taskSide}`, { 'is-compact': narrowLayout, 'is-marquee': taskOverflow }]"><div class="task-docks-track"><template v-for="copy in taskOverflow ? 2 : 1" :key="copy"><RouterLink v-for="task in timeStore.activeCountdowns" :key="`${copy}-${task.id}`" to="/countdown" class="task-widget task-widget-countdown" @click="timeStore.selectCountdown(task)"><span class="task-dot pink"></span><span>{{ task.label }}</span><strong>{{ formatDuration(countdownRemaining(task)) }}</strong></RouterLink><RouterLink v-for="task in timeStore.activeTimers" :key="`${copy}-${task.id}-timer`" to="/timer" class="task-widget task-widget-timer" @click="timeStore.selectTimer(task)"><span class="task-dot green"></span><span>{{ task.label }}</span><strong>{{ formatDuration(timeStore.timerElapsed(task)) }}</strong></RouterLink></template></div></div>
       <Transition name="notice"><div v-if="taskNotice" class="task-notice" role="status" aria-live="assertive">{{ taskNotice }}</div></Transition>
-      <Transition name="pure-prompt"><div v-if="purePromptOpen" class="pure-prompt-layer" role="dialog" aria-modal="false" aria-label="纯净模式提示"><div class="pure-prompt-card"><h2>进入纯净模式？</h2><p>天气、作业板和语录会暂时收起，只留下安静的时间画面，适合考试、自习或投屏。进入后可随时退出。</p><div class="pure-prompt-actions"><button type="button" class="subtle-button" @click="closePurePrompt">暂不进入 ({{ purePromptSeconds }}s)</button><button type="button" class="save-button" @click="enterExamMode">进入</button></div></div></div></Transition>
+      <Transition name="pure-prompt">
+        <div v-if="purePromptOpen" class="pure-prompt-layer" role="dialog" aria-modal="false" aria-label="纯净模式提示">
+          <OverlaySurface class="pure-prompt-card">
+            <h2>进入纯净模式？</h2>
+            <p>天气、作业板和语录会暂时收起，只留下安静的时间画面，适合考试、自习或投屏。进入后可随时退出。</p>
+            <div class="pure-prompt-actions">
+              <button type="button" class="subtle-button" @click="closePurePrompt">暂不进入 ({{ purePromptSeconds }}s)</button>
+              <button type="button" class="save-button" @click="enterExamMode">进入</button>
+            </div>
+          </OverlaySurface>
+        </div>
+      </Transition>
     </template>
     <Transition name="settings-overlay"><div v-if="isSettings" class="settings-overlay"><div class="settings-scrim" @click="closeSettings"></div><SettingsView :desktop-available="desktopAvailable" :initial-pane="settingsPane" @preview-pointer="pointerPreview = $event" @close="closeSettings" /></div></Transition>
     <div v-if="homeworkManageOpen" class="homework-float-layer" role="dialog" aria-modal="true" aria-label="悬浮作业板">
@@ -915,17 +998,16 @@ onUnmounted(() => {
 .telemetry-notice-layer .pure-prompt-card { width: min(540px, 100%); pointer-events: auto; }
 .telemetry-notice-kicker { display: inline-block; margin-bottom: 8px; color: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
 .telemetry-notice-hint { margin-top: 8px !important; font-size: 11px !important; color: var(--text-muted) !important; }
+.status-dock > :not(:first-child) { border-inline-start: 1px solid var(--border-subtle); }
 .important-days-trigger {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
   gap: clamp(4px, 1vw, 8px);
-  min-width: 0;
-  max-width: min(46%, 380px);
+  max-width: 380px;
   min-height: 36px;
   padding: 0 clamp(5px, 1.3vw, 13px);
   border: 0;
-  border-inline-start: 1px solid var(--border-subtle);
   color: var(--text-primary);
   background: transparent;
   font: inherit;
@@ -934,13 +1016,25 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .important-days-trigger > :is(svg, strong, small) { flex: none; }
-.important-days-trigger > span { min-width: 0; overflow: hidden; color: var(--status-text-color, var(--text-secondary)); text-overflow: ellipsis; }
+.important-days-trigger > span {
+  /* Allow just the name to shrink before scaling the complete dock. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  min-width: 2.5em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  color: var(--status-text-color, var(--text-secondary));
+}
 .important-days-trigger svg, .important-days-trigger strong { color: var(--accent); }
 .important-days-trigger strong { font-variant-numeric: tabular-nums; }
 .important-days-trigger small { color: var(--status-text-color, var(--text-muted)); font-size: inherit; }
-.important-days-trigger:hover { background: var(--bg-hover); }
-.important-days-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-@media (max-width: 380px) {
-  .important-days-trigger > svg { display: none; }
-}
+.status-weather { flex: none; min-width: 0; min-height: 36px; overflow: hidden; border: 0; background: transparent; cursor: pointer; }
+.compact-footer .status-weather { display: grid; place-items: center; min-width: max-content; }
+.compact-footer .weather-readout { grid-area: 1 / 1; }
+.compact-footer .weather-readout[aria-hidden="true"] { visibility: hidden; animation: none; }
+.important-days-trigger:hover, .status-weather:hover { background: var(--bg-hover); }
+.important-days-trigger:focus-visible, .status-weather:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.compact-footer .important-days-trigger > svg { display: none; }
 </style>

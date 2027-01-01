@@ -217,7 +217,7 @@ async function save(action) {
     <small class="duty-hint">无名单时默认全部参与者都在排班表中出现过，自动提取并去重。同名请加学号区分。</small>
     <CleaningImportChoice v-if="choice" :key="JSON.stringify(choice)" :choice="choice" :busy="busy" @continue="processImport" @cancel="choice = null; pendingFile = null; invalidate()" />
     <div class="duty-preview-toolbar">
-      <label>接续日期<FluentDatePicker v-model="start" :disabled="busy" placeholder="选择日期" /></label>
+      <label>接续日期<FluentCalendarDatePicker v-model="start" :disabled="busy" placeholder="选择日期" /></label>
       <button v-if="effectivePlan && duty.members.length && !pendingRoster" type="button" class="toggle-chip" :class="{active: useClass}" :aria-pressed="useClass" @click="useClass = !useClass">改用成员名单</button>
       <button v-if="pendingRoster && !table" type="button" class="subtle-button" :disabled="busy || editing || Boolean(candidate.error)" @click="save('members')">仅合并成员名单</button>
     </div>

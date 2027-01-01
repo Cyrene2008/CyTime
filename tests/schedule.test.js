@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parse as parseYaml } from 'yaml'
-import { analyzeScheduleImport, readScheduleFile, normalizeScheduleLessons, mergeSchedule, countNewScheduleLessons, scheduleConflictCount, isLessonOnDate, scheduleWeekParity } from '../src/services/schedule.js'
+import { analyzeScheduleImport, readScheduleFile, normalizeScheduleLessons, mergeSchedule, countNewScheduleLessons, scheduleConflictCount, isLessonOnDate, scheduleWeekParity, lessonTimelineForDate, lessonStatusAt } from '../src/services/schedule.js'
 import { serializeSchedule } from '../src/services/cses.js'
 import { parseRosterFile, serializeRosterFile } from '../src/utils/dutyRoster.js'
 
@@ -131,6 +131,42 @@ test('schedule week parity is based on the calendar week containing the semester
   assert.equal(isLessonOnDate({ ...lesson, weeks: 'even' }, dates[3], ''), false)
   assert.equal(isLessonOnDate({ ...lesson, weeks: 'even' }, dates[3], start), true)
   assert.equal(isLessonOnDate({ ...lesson, weeks: 'odd' }, dates[3], start), false)
+})
+
+test('break countdown runs only between lessons, switching to self-study at the exact second', () => {
+  const study = { ...lesson, subject: '自习', startAt: '08:55:05', endAt: '09:40' }
+  const timeline = lessonTimelineForDate([study, lesson], new Date(2026, 7, 24))
+  const at = (hour, minute, second = 0) => lessonStatusAt(timeline, new Date(2026, 7, 24, hour, minute, second))
+  assert.deepEqual(at(7, 59, 59), { currentLesson: undefined, nextLesson: lesson, breakCountdown: '' })
+  assert.deepEqual(at(8, 0), { currentLesson: lesson, nextLesson: study, breakCountdown: '' })
+  assert.equal(at(8, 45).breakCountdown, '10:05')
+  assert.equal(at(8, 55, 4).breakCountdown, '00:01')
+  assert.deepEqual(at(8, 55, 5), { currentLesson: study, nextLesson: undefined, breakCountdown: '' })
+  assert.deepEqual(at(9, 40), { currentLesson: undefined, nextLesson: undefined, breakCountdown: '' })
+})
+
+test('overlapping or adjoining lessons take precedence over a break', () => {
+  const short = { ...lesson, startAt: '08:25', endAt: '08:30' }
+  const adjoining = { ...lesson, startAt: '08:45', endAt: '09:30' }
+  const timeline = lessonTimelineForDate([lesson, short, adjoining], new Date(2026, 7, 24))
+  const afterShort = lessonStatusAt(timeline, new Date(2026, 7, 24, 8, 31))
+  assert.equal(afterShort.currentLesson, lesson)
+  assert.equal(afterShort.breakCountdown, '')
+  const boundary = lessonStatusAt(timeline, new Date(2026, 7, 24, 8, 45))
+  assert.equal(boundary.currentLesson, adjoining)
+  assert.equal(boundary.breakCountdown, '')
+})
+
+test('long breaks use total minutes and count toward the next lesson on the effective day and week', () => {
+  const odd = { ...lesson, weeks: 'odd', startAt: '09:00', endAt: '09:40' }
+  const even = { ...lesson, weeks: 'even', startAt: '10:00', endAt: '10:40' }
+  const at = day => {
+    const now = new Date(2026, 7, day, 8, 45)
+    return lessonStatusAt(lessonTimelineForDate([lesson, even, odd], now, '2026-08-24'), now)
+  }
+  assert.equal(at(24).breakCountdown, '15:00')
+  assert.equal(at(31).breakCountdown, '75:00')
+  assert.equal(at(25).breakCountdown, '')
 })
 
 test('the import preview keeps the conflict total even after its example limit', () => {

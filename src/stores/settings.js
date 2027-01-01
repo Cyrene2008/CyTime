@@ -27,6 +27,10 @@ export const defaultSettings = {
   showLunar: true,
   showAlmanac: true,
   showWeather: true,
+  showWeatherTrend: true,
+  rotateWeather: true,
+  weatherRotationSeconds: 8,
+  showBreakCountdown: true,
   showQuote: true,
   showImportantDays: true,
   showDayProgress: true,
@@ -88,7 +92,9 @@ export const defaultSettings = {
   timeSyncInterval: 60,
   widgetFontSize: 17,
   widgetLabelFontSize: 11,
-  statusWeatherFontSize: 15,
+  statusWeatherFontSize: 18,
+  statusWeatherTextSize: 14,
+  statusBreakFontSize: 14,
   countdownFontSize: 22,
   clockTextColor: '',
   clockDetailColor: '',
@@ -99,6 +105,8 @@ export const defaultSettings = {
   quoteTextColor: '',
   quoteAuthorColor: '',
   statusWeatherColor: '',
+  statusWeatherTextColor: '',
+  statusBreakColor: '',
   taskWidgetColor: '',
   taskWidgetAccentColor: '',
   homeworkStatusOngoingColor: '#1a8a1a',
@@ -185,13 +193,20 @@ export function applyTheme(settings) {
   root.style.setProperty('--ui-scale', String(Math.max(50, Math.min(200, settings.uiScale)) / 100))
   root.style.setProperty('--widget-font-size', `${Math.max(10, Math.min(32, Number(settings.widgetFontSize) || 17))}px`)
   root.style.setProperty('--widget-label-font-size', `${Math.max(8, Math.min(20, Number(settings.widgetLabelFontSize) || 11))}px`)
-  root.style.setProperty('--status-weather-font-size', `${Math.max(10, Math.min(28, Number(settings.statusWeatherFontSize) || 15))}px`)
+  for (const [name, key] of Object.entries({
+    '--status-weather-font-size': 'statusWeatherFontSize',
+    '--status-weather-text-size': 'statusWeatherTextSize',
+    '--status-break-font-size': 'statusBreakFontSize'
+  })) root.style.setProperty(name, `${Math.max(10, Math.min(28, Number(settings[key]) || defaultSettings[key]))}px`)
   root.style.setProperty('--countdown-font-size', `${Math.max(12, Math.min(40, Number(settings.countdownFontSize) || 22))}px`)
   for (const [name, value] of Object.entries({
     '--clock-text-color': settings.clockTextColor,
     '--clock-detail-color': settings.clockDetailColor,
     '--schedule-text-color': settings.scheduleTextColor,
     '--status-text-color': settings.statusTextColor,
+    '--status-weather-color': settings.statusWeatherColor,
+    '--status-weather-text-color': settings.statusWeatherTextColor,
+    '--status-break-color': settings.statusBreakColor,
     '--homework-text-color': settings.homeworkTextColor,
     '--blackboard-text-color': settings.blackboardTextColor
   })) {
@@ -202,8 +217,6 @@ export function applyTheme(settings) {
   else root.style.removeProperty('--quote-text-color')
   if (settings.quoteAuthorColor) root.style.setProperty('--quote-author-color', settings.quoteAuthorColor)
   else root.style.removeProperty('--quote-author-color')
-  if (settings.statusWeatherColor) root.style.setProperty('--status-weather-color', settings.statusWeatherColor)
-  else root.style.removeProperty('--status-weather-color')
   if (settings.taskWidgetColor) root.style.setProperty('--task-widget-color', settings.taskWidgetColor)
   else root.style.removeProperty('--task-widget-color')
   if (settings.taskWidgetAccentColor) root.style.setProperty('--task-widget-accent-color', settings.taskWidgetAccentColor)

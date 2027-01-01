@@ -76,6 +76,7 @@ function addTask() {
   if (window.__cytimeMiniMode && task.value) return
   let targetAt
   if (targetEnabled.value) {
+    if (!targetDate.value) { inputError.value = '请选择目标日期'; return }
     const target = new Date(`${targetDate.value}T${targetTime.value || '00:00'}:00`)
     if (Number.isNaN(target.getTime()) || target.getTime() <= timeStore.now) { inputError.value = '目标时刻需要晚于当前时间'; return }
     targetAt = target.getTime()
@@ -121,7 +122,7 @@ watch(settingsOpen, open => { if (open) window.__cytimeShowControls?.() })
         <section class="duration-editor"><h3>时间设置</h3><div class="duration-columns"><div v-for="item in [{ key: 'hours', label: '时', value: hours }, { key: 'minutes', label: '分', value: minutes }, { key: 'seconds', label: '秒', value: seconds }]" :key="item.key" class="duration-column"><button type="button" @click="adjust(item.key, 1)">+</button><label class="duration-value"><input :value="String(item.value).padStart(2, '0')" inputmode="numeric" maxlength="2" :aria-label="`${item.label}数`" @focus="$event.target.select()" @change="setField(item.key, $event)" @keydown.enter.prevent /><span>{{ item.label }}</span></label><button type="button" @click="adjust(item.key, -1)">−</button></div></div></section>
         <section class="quick-duration"><h3>快速设置</h3><div class="quick-options"><button v-for="item in [{ value: 600, label: '10分钟' }, { value: 1800, label: '30分钟' }, { value: 4500, label: '75分钟' }]" :key="item.label" type="button" :class="{ active: quickChoice === item.value }" @click="selectQuick(item.value)">{{ item.label }}</button></div></section>
         <label class="dialog-label">任务名称<input v-model="label" placeholder="例如：数学作业" /></label>
-        <div class="advanced-target"><div class="advanced-toggle"><span>使用目标时刻</span><button type="button" class="switch" :class="{ on: targetEnabled }" :aria-pressed="targetEnabled" @click="targetEnabled = !targetEnabled"><i></i></button></div><div v-if="targetEnabled" class="target-pickers"><FluentDatePicker v-model="targetDate" placeholder="日期" /><FluentTimePicker v-model="targetTime" placeholder="时间" /></div></div>
+        <div class="advanced-target"><div class="advanced-toggle"><span>使用目标时刻</span><button type="button" class="switch" :class="{ on: targetEnabled }" :aria-pressed="targetEnabled" @click="targetEnabled = !targetEnabled"><i></i></button></div><div v-if="targetEnabled" class="target-pickers"><FluentCalendarDatePicker v-model="targetDate" class="compact-date" label="目标日期" placeholder="日期" /><FluentTimePicker v-model="targetTime" placeholder="时间" /></div></div>
         <p v-if="inputError" class="field-error">{{ inputError }}</p>
         <div class="dialog-actions"><button type="button" class="focus-control" @click="settingsOpen = false">取消</button><button type="submit" class="focus-control primary">确认</button></div>
       </form>

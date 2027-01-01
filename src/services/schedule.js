@@ -55,6 +55,27 @@ export function isLessonOnDate(lesson, date, weekOne) {
   return lessonWeeks(lesson) === 'all' || lessonWeeks(lesson) === scheduleWeekParity(date, weekOne)
 }
 
+export function lessonTimelineForDate(lessons, date, weekOne) {
+  return lessons
+    .filter(lesson => isLessonOnDate(lesson, date, weekOne))
+    .map(lesson => ({ lesson, start: lessonTimeToSeconds(lesson.startAt), end: lessonTimeToSeconds(lesson.endAt) }))
+    .sort((a, b) => a.start - b.start)
+}
+
+export function lessonStatusAt(timeline, date) {
+  const now = date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds()
+  const current = timeline.find(item => item.start <= now && now < item.end)
+  const nextIndex = timeline.findIndex(item => item.start > now)
+  const next = timeline[nextIndex]
+  let breakCountdown = ''
+  // 只有两节课之间的空档才算课间；重叠课程中只要有一节仍在上课就不倒计时。
+  if (!current && nextIndex > 0) {
+    const remaining = next.start - now
+    breakCountdown = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
+  }
+  return { currentLesson: current?.lesson, nextLesson: next?.lesson, breakCountdown }
+}
+
 export function normalizeScheduleLesson(row) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('课程格式有误')
   const normalized = Object.fromEntries(Object.entries(row).map(([key, value]) => [key.trim().toLowerCase().replace(/\s/g, ''), value]))

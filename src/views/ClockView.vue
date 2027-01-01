@@ -2,21 +2,19 @@
 import { computed, inject, ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useQuotesStore } from '../stores/quotes'
-import { useContentStore } from '../stores/content'
 import { formatDate, formatClock } from '../utils/time'
 import { useTypewriter } from '../composables/useTypewriter'
 import { useDigitBox } from '../composables/useDigitBox'
 import { useAlmanac } from '../composables/useAlmanac'
 import { useSmoothShift } from '../composables/useSmoothShift'
 import { useDisplayTime } from '../composables/useDisplayTime'
-import { isLessonOnDate, lessonTimeToSeconds } from '../services/schedule'
+import { useLessonStatus } from '../composables/useLessonStatus'
 import HomeworkPanel from '../components/HomeworkPanel.vue'
 import BlackboardPanel from '../components/BlackboardPanel.vue'
 
 const { active: stageActive, now } = useDisplayTime()
 const settingsStore = useSettingsStore()
 const quotesStore = useQuotesStore()
-const contentStore = useContentStore()
 const { homeworkEnabled, blackboardEnabled, homeworkShown, blackboardShown, compactBoards, switchableBoards, selectedBoard } = inject('cytimeClassroomBoards')
 const displaySecond = computed(() => Math.floor(now.value / 1000))
 const date = computed(() => new Date(displaySecond.value * 1000))
@@ -46,20 +44,7 @@ const almanacTitle = computed(() => {
   if (!almanac.value) return ''
   return `${almanac.value.ganZhi} · 宜：${almanac.value.yi.join('、') || '无'} · 忌：${almanac.value.ji.join('、') || '无'}`
 })
-const scheduleDate = computed(() => formatDate(date.value))
-const secondOfDay = computed(() => lessonTimeToSeconds(formatClock(date.value)))
-const lessonsToday = computed(() => {
-  const today = new Date(`${scheduleDate.value}T12:00:00`)
-  return contentStore.content.schedule
-    .filter(item => isLessonOnDate(item, today, contentStore.content.scheduleWeekOne))
-    .sort((a, b) => lessonTimeToSeconds(a.startAt) - lessonTimeToSeconds(b.startAt))
-})
-const currentLesson = computed(() => {
-  return lessonsToday.value.find(item => lessonTimeToSeconds(item.startAt) <= secondOfDay.value && secondOfDay.value < lessonTimeToSeconds(item.endAt))
-})
-const nextLesson = computed(() => {
-  return lessonsToday.value.find(item => lessonTimeToSeconds(item.startAt) > secondOfDay.value)
-})
+const { currentLesson, nextLesson } = useLessonStatus(date)
 const typewriter = computed(() => settingsStore.settings.quoteAnimation === 'typewriter')
 const quoteAttribution = computed(() => {
   const meta = quotesStore.metadata

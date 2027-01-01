@@ -457,7 +457,7 @@ async function exportStats() {
     <div class="card-toolbar">
       <div><h3>在校日与节假日</h3><p>当天自动记录，漏记可补记。</p></div>
       <div class="inline-form duty-date-row">
-        <FluentDatePicker v-model="newSchoolDay" placeholder="日期" />
+        <FluentCalendarDatePicker v-model="newSchoolDay" class="compact-date" label="补记在校日" placeholder="日期" />
         <button type="button" class="subtle-button" @click="addSchoolDay()"><FluentIcon icon="add-20-regular" :width="14" /> 补记</button>
         <button type="button" class="subtle-button" @click="addSchoolDay(dateAdd(localDateStr(), -1))"><FluentIcon icon="add-20-regular" :width="14" /> 补记昨天</button>
       </div>
@@ -481,7 +481,7 @@ async function exportStats() {
     <div class="duty-field duty-field-gap">
       <span>节假日（不排班）</span>
       <div class="inline-form duty-date-row">
-        <FluentDatePicker v-model="newHoliday" placeholder="日期" />
+        <FluentCalendarDatePicker v-model="newHoliday" class="compact-date" label="节假日" placeholder="日期" />
         <button type="button" class="subtle-button" @click="addHoliday"><FluentIcon icon="add-20-regular" :width="14" /> 添加</button>
       </div>
       <div class="category-chips duty-chip-row">
@@ -496,7 +496,11 @@ async function exportStats() {
       <div><h3>排班与调整</h3><p>查看排班，或调整某一天的人员。</p></div>
       <FluentSelect v-if="rosterOptions.length" v-model="previewRosterValue" :options="rosterOptions" aria-label="选择名单" />
     </div>
-    <div v-if="previewRoster" class="duty-preview-toolbar"><label>开始日期<FluentDatePicker v-model="previewStart" placeholder="选择日期" /></label><FluentSelect v-model="previewCount" :options="previewCountOptions" aria-label="排班数量" /><button type="button" class="subtle-button" :disabled="!previewRows.some(row => row.lines.length)" @click="exportPreview"><FluentIcon icon="arrow-download-20-regular" :width="14" />导出排班</button></div>
+    <div v-if="previewRoster" class="duty-preview-toolbar">
+      <label>开始日期<FluentCalendarDatePicker :model-value="previewStart" @update:model-value="previewStart = $event || previewStart" placeholder="选择日期" /></label>
+      <FluentSelect v-model="previewCount" :options="previewCountOptions" aria-label="排班数量" />
+      <button type="button" class="subtle-button" :disabled="!previewRows.some(row => row.lines.length)" @click="exportPreview"><FluentIcon icon="arrow-download-20-regular" :width="14" />导出排班</button>
+    </div>
     <p v-if="exportMessage" class="inline-status" role="status">{{ exportMessage }}</p>
     <div v-if="previewRoster" class="managed-list duty-preview-list">
       <div v-for="row in previewRows" :key="row.date" class="duty-preview-item" :class="{ editing: editingDate === row.date }">

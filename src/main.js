@@ -1,7 +1,7 @@
 import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
-import { FluentIcon, FluentSelect, FluentDatePicker, FluentTimePicker, FluentColorPicker, FluentToast } from 'vue-fluent-widgets'
+import { FluentIcon, FluentSelect, FluentCalendarDatePicker, FluentTimePicker, FluentColorPicker, FluentToast } from 'vue-fluent-widgets'
 import { addCollection } from '@iconify/vue'
 import fluentIcons from './data/fluent-icons.json'
 import 'vue-fluent-widgets/style.css'
@@ -129,7 +129,7 @@ async function bootstrap() {
   })
 
   const app = createApp(App, { desktopLaunch: desktopRuntime && !homeworkWindow }).use(pinia).use(router)
-  for (const [name, component] of Object.entries({ FluentIcon, FluentSelect, FluentDatePicker, FluentTimePicker, FluentColorPicker, FluentToast })) app.component(name, component)
+  for (const [name, component] of Object.entries({ FluentIcon, FluentSelect, FluentCalendarDatePicker, FluentTimePicker, FluentColorPicker, FluentToast })) app.component(name, component)
   initSentry({ app, router, enabled: settingsStore.settings.diagnosticsEnabled !== false })
   watch(() => settingsStore.settings.diagnosticsEnabled, value => setDiagnosticsEnabled(value !== false))
   await router.isReady()

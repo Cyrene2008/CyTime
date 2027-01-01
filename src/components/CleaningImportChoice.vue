@@ -37,7 +37,7 @@ function proceed() {
   <div class="import-choice" aria-label="确认名单格式">
     <div v-if="choice.kind === 'firstDay'" class="duty-field">
       <p>表中没有日期。按“{{ choice.headers.join('、') }}”作岗位，下面 {{ choice.count }} 个非空行按连续自然日排列。仅在符合此格式时继续。</p>
-      <div class="duty-preview-toolbar"><label>首行日期<FluentDatePicker v-model="firstDay" placeholder="选择日期" /></label></div>
+      <div class="duty-preview-toolbar"><label>首行日期<FluentCalendarDatePicker v-model="firstDay" placeholder="选择日期" /></label></div>
     </div>
     <div v-else-if="choice.kind === 'tables'" class="duty-field">
       <span>选择同一班的排班工作表，可多选</span>

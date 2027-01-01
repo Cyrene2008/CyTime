@@ -68,6 +68,24 @@ async function onDownloadCcicPlugin() {
   }
 }
 const activePane = ref('startup')
+const displayGroups = [
+  { title: '顶部小组件', items: [
+    { key: 'showWeather', label: '天气', desc: '点击天气可查看逐小时和未来五天预报。' },
+    { key: 'showWeatherTrend', label: '天气趋势', desc: '实况旁显示雨雪时间或今日温度范围。', requiresWeather: true },
+    { key: 'rotateWeather', label: '天气轮播', desc: '轮换实况、近期时段和未来五天预报。', requiresWeather: true },
+    { key: 'showBreakCountdown', label: '课间倒计时', desc: '按课程表显示课间剩余时间，上课和自习时只显示「上课中」。' },
+    { key: 'showDayProgress', label: '每日进度' },
+    { key: 'showImportantDays', label: '重要日' }
+  ] },
+  { title: '时钟页面', items: [
+    { key: 'showDate', label: '日期与星期' },
+    { key: 'showLunar', label: '农历日期' },
+    { key: 'showAlmanac', label: '黄历宜忌' },
+    { key: 'showQuote', label: '语录' },
+    { key: 'showClockSeconds', label: '显示秒数' },
+    { key: 'showBlackboard', label: '小黑板', desc: '值日安排与计时任务。' }
+  ] }
+]
 const activeGroup = ref(null)
 const groups = [
   { id: 'workspace', label: '基础功能', description: '启动、显示与课程', icon: 'options-20-regular', items: [{ id: 'startup', label: '启动页面', icon: 'clock-20-regular' }, { id: 'display', label: '显示内容', icon: 'eye-20-regular' }, { id: 'countdown', label: '重要日', icon: 'timer-20-regular' }, { id: 'schedule', label: '课程表', icon: 'calendar-20-regular' }, { id: 'duty', label: '值日管理', icon: 'people-20-regular' }, { id: 'ccic', label: '昔连联动', icon: 'link-20-regular' }] },
@@ -445,6 +463,7 @@ function selectCity(city) {
   draft.weatherCityName = city.name
   draft.weatherCityNum = city.locationKey.replace(/^weathercn:/, '')
   draft.weatherAutoLocated = true
+  weatherStore.refresh(draft.weatherCityNum)
   citySearchOpen.value = false
   window.clearTimeout(citySearchTimer)
   citySearchController?.abort()
@@ -581,7 +600,20 @@ onBeforeUnmount(() => {
 
         <template v-else-if="activePane === 'display'">
           <span class="settings-kicker">基础功能</span><h2>显示内容</h2><p class="settings-lead">选择时钟页面上要保留的信息。</p>
-          <section class="setting-card"><div v-for="item in [{ key: 'showWeather', label: '天气' }, { key: 'showDayProgress', label: '每日进度', desc: '查看今天的时间进度。' }, { key: 'showDate', label: '日期与星期' }, { key: 'showLunar', label: '农历日期' }, { key: 'showAlmanac', label: '黄历宜忌' }, { key: 'showQuote', label: '语录' }, { key: 'showClockSeconds', label: '显示秒数' }, { key: 'showBlackboard', label: '小黑板', desc: '值日安排与计时任务。' }]" :key="item.key" class="setting-row"><div><h3>{{ item.label }}</h3><p v-if="item.desc">{{ item.desc }}</p></div><button type="button" class="switch" :class="{ on: draft[item.key] }" :aria-pressed="draft[item.key]" @click="draft[item.key] = !draft[item.key]"><i></i></button></div></section>
+          <section v-for="group in displayGroups" :key="group.title" class="setting-card">
+            <h3>{{ group.title }}</h3>
+            <template v-for="item in group.items" :key="item.key">
+              <div class="setting-row">
+                <div><h3>{{ item.label }}</h3><p v-if="item.desc">{{ item.desc }}</p></div>
+                <button type="button" class="switch" :class="{ on: draft[item.key] }" :aria-label="item.label" :aria-pressed="draft[item.key]"
+                  :disabled="item.requiresWeather && !draft.showWeather" @click="draft[item.key] = !draft[item.key]"><i></i></button>
+              </div>
+              <label v-if="item.key === 'rotateWeather' && draft.showWeather && draft.rotateWeather" class="range-control">
+                <span>天气轮播间隔 <strong>{{ draft.weatherRotationSeconds }} 秒</strong></span>
+                <input v-model.number="draft.weatherRotationSeconds" aria-label="天气轮播间隔" type="range" min="5" max="30" step="1" />
+              </label>
+            </template>
+          </section>
           <section class="setting-card setting-row"><div><h3>作业板</h3><p>在时钟旁查看并布置作业。</p></div><button type="button" class="switch" :class="{ on: draft.showHomework }" :aria-pressed="draft.showHomework" @click="draft.showHomework = !draft.showHomework"><i></i></button></section>
           <section class="setting-card setting-row"><div><h3>课程提示</h3><p>显示当前课程和下一节课。</p></div><button type="button" class="switch" :class="{ on: draft.showSchedule }" :aria-pressed="draft.showSchedule" @click="draft.showSchedule = !draft.showSchedule"><i></i></button></section>
         </template>
